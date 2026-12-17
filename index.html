@@ -1,0 +1,906 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2ebdd" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171411" media="(prefers-color-scheme: dark)">
+<style>html,body{margin:0}body{padding-block:env(safe-area-inset-top,0px) env(safe-area-inset-bottom,0px)}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Playback demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,400;1,9..144,600&family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+/* Playback, "Liner Notes, modern cut": the app's own design system. Cream sleeve paper, ink hairlines,
+   italic serif titles, sans for reading, mono for numbers only, one red accent, square corners.
+   Layout: one 520px column like the phone app; a demo-controls sheet floats bottom right. */
+:root {
+  --bg: #f2ebdd;
+  --fg: #1d1915;
+  --muted: #6a5f52;
+  --card: #f8f3e8;
+  --line: #1d1915;
+  --line-soft: #d8cdb9;
+  --accent: #c0392b;
+  --accent-fg: #fff8ee;
+  --danger: #b3261e;
+  --groove: #151311;
+  --groove-2: #2a2622;
+  --label-ink: #fff8ee;
+  --serif: "Fraunces", Georgia, "Times New Roman", serif;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #171411; --fg: #efe6d6; --muted: #9c907f; --card: #1f1b17; --line: #efe6d6; --line-soft: #3a332b;
+    --accent: #e0543f; --accent-fg: #1a0f0a; --danger: #ff7a6b; --groove: #2b2620; --groove-2: #443c33;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #171411; --fg: #efe6d6; --muted: #9c907f; --card: #1f1b17; --line: #efe6d6; --line-soft: #3a332b;
+  --accent: #e0543f; --accent-fg: #1a0f0a; --danger: #ff7a6b; --groove: #2b2620; --groove-2: #443c33;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.5 var(--sans);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+.app {
+  max-width: 520px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 112px;
+}
+a { color: inherit; text-underline-offset: 3px; }
+h1 { font: italic 400 34px/1.05 var(--serif); margin: 4px 0 0; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font: italic 400 26px/1.1 var(--serif); margin: 0; text-wrap: balance; }
+h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 28px 0 8px; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+.topbar { height: 56px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+.brand { font: italic 400 24px/1 var(--serif); }
+.who { font-size: 13px; color: var(--muted); }
+.ticker { margin: 0; padding: 8px 0; min-height: 37px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticker b { color: var(--fg); font-weight: 600; }
+
+button, .button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 46px; padding: 10px 16px;
+  font: inherit; font-size: 15px; font-weight: 600; color: var(--fg);
+  background: transparent; border: 1px solid var(--line); border-radius: 0;
+  text-decoration: none; cursor: pointer; touch-action: manipulation;
+}
+button:active, .button:active { transform: translateY(1px); }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.ink { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+.danger { color: var(--danger); border-color: var(--danger); }
+.linkish { min-height: 0; padding: 0; border: 0; background: none; font-weight: 400; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.block { display: flex; width: 100%; }
+.small-button { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+
+input[type="text"] {
+  width: 100%; min-width: 0; padding: 11px 12px;
+  font: inherit; font-size: 16px; color: var(--fg);
+  background: var(--card); border: 1px solid var(--line); border-radius: 0;
+}
+input::placeholder { color: var(--muted); }
+.error { margin: 8px 0 0; padding: 10px 12px; color: var(--danger); border: 1px solid var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); font-size: 13px; }
+.empty { padding: 32px 0; text-align: center; color: var(--muted); font: italic 400 20px/1.4 var(--serif); }
+.empty-wrap { display: grid; justify-items: center; gap: 4px; padding-bottom: 8px; }
+
+/* Track rows, numbered like sleeve credits */
+.tracks { list-style: none; margin: 0; padding: 0; counter-reset: track; border-bottom: 1px solid var(--line); }
+.track { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+ol.tracks > .track::before {
+  counter-increment: track; content: counter(track, decimal-leading-zero);
+  flex: none; width: 22px; font: 12px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.track.fresh { animation: fresh 1.2s var(--ease) 1; }
+@keyframes fresh { from { background: var(--line-soft); } to { background: transparent; } }
+.thumb { flex: none; width: 44px; height: 44px; display: block; background: var(--line-soft); }
+.track-title { display: grid; flex: 1; min-width: 0; text-decoration: none; }
+.track-title span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track-title small { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag { flex: none; font-size: 12px; color: var(--muted); }
+
+/* Disc changer */
+.tray { display: flex; gap: 4px; padding: 12px 0 10px; border-bottom: 1px solid var(--line); }
+.slot {
+  flex: none; flex-direction: column; gap: 6px; width: 72px; min-height: 0; padding: 4px 0;
+  font-size: 12px; font-weight: 400; color: var(--muted); background: none; border: 0; position: relative;
+}
+.slot.active { color: var(--fg); font-weight: 600; }
+.disc {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  background:
+    radial-gradient(circle, var(--accent) 0 36%, transparent 37%),
+    repeating-radial-gradient(circle, var(--groove) 0 1.5px, var(--groove-2) 1.5px 3px);
+  transition: transform 320ms var(--ease);
+}
+.disc span { font: italic 600 13px/1 var(--serif); color: var(--label-ink); }
+.slot.active .disc { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--accent); transform: rotate(-24deg); }
+.badge {
+  position: absolute; top: 0; right: 10px; min-width: 18px; height: 18px; padding: 0 4px;
+  font: 11px/18px var(--mono); text-align: center; color: var(--accent-fg); background: var(--accent);
+}
+.disc-face { margin-top: 16px; padding: 18px; background: var(--card); border: 1px solid var(--line); }
+.disc-face h2 { font-size: 34px; margin: 2px 0 14px; }
+.eyebrow { margin: 0; font-size: 13px; color: var(--muted); }
+.share-bar { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
+.share-bar label { display: block; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+.share-row { display: flex; gap: 8px; }
+.share-row button { flex: none; }
+.hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+
+/* Archive */
+.back { margin-top: 12px; font-size: 13px; }
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); margin: 18px 0; border: 1px solid var(--line); }
+.tabs button { min-height: 44px; padding: 10px 4px; border: 0; font-size: 14px; gap: 6px; }
+.tabs button + button { border-left: 1px solid var(--line); }
+.tabs button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.count { font: 400 12px/1 var(--mono); opacity: 0.65; font-variant-numeric: tabular-nums; }
+
+/* Preview strip (silent in the demo) */
+.player { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; padding: 8px; border: 1px solid var(--line-soft); }
+.player button { flex: none; min-height: 36px; padding: 6px 12px; font-size: 13px; }
+.bar { flex: 1; height: 2px; background: var(--line-soft); }
+.bar i { display: block; height: 100%; width: 0; background: var(--fg); }
+.time { flex: none; font-size: 12px; color: var(--muted); }
+.player-note { margin: 0 0 18px; font-size: 12px; color: var(--muted); }
+.sp-player { min-height: 80px; margin: 0 0 8px; border-radius: 12px; overflow: hidden; }
+.sp-player iframe { display: block; width: 100%; border: 0; }
+
+/* Soundcheck sleeve */
+.now { padding-top: 4px; }
+.swipe { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; will-change: transform; }
+.swipe:active { cursor: grabbing; }
+.sleeve { position: relative; width: 66%; aspect-ratio: 1; max-width: 100%; margin: 0 0 20px; }
+.cover { position: relative; z-index: 1; display: block; width: 100%; height: 100%; border: 1px solid var(--line); -webkit-user-drag: none; pointer-events: none; }
+.record { position: absolute; top: 3%; left: 0; width: 94%; aspect-ratio: 1; transform: translateX(20%); transition: transform 320ms var(--ease); }
+.record::before, .record::after { content: ""; position: absolute; inset: 0; border-radius: 50%; }
+.record::before {
+  background:
+    radial-gradient(circle, var(--bg) 0 2.5%, var(--accent) 3% 17%, transparent 17.5%),
+    repeating-radial-gradient(circle, var(--groove) 0 1.5px, var(--groove-2) 1.5px 3px);
+}
+.record::after {
+  background: conic-gradient(transparent 0 30deg, rgb(255 255 255 / 0.12) 55deg, transparent 80deg 210deg,
+    rgb(255 255 255 / 0.08) 235deg, transparent 260deg);
+}
+.now.playing .record, .now.previewing .record { transform: translateX(44%); }
+.now.playing .record::after, .now.previewing .record::after { animation: spin 2.4s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+.stamp {
+  position: absolute; z-index: 2; top: 14px; padding: 2px 10px;
+  font: italic 600 26px/1.2 var(--serif); border: 2px solid currentColor; background: var(--bg); pointer-events: none;
+}
+.stamp-yes { left: 12px; color: var(--accent); transform: rotate(-8deg); opacity: var(--yes, 0); }
+.stamp-no { right: 12px; color: var(--danger); transform: rotate(8deg); opacity: var(--no, 0); }
+.now-title { margin: 0; font-size: 30px; line-height: 1.05; overflow-wrap: anywhere; }
+.now-from { margin: 6px 0 4px; color: var(--muted); }
+.swipe-hint { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
+.ask { margin: 16px 0 0; font: italic 400 22px/1.3 var(--serif); }
+.now.asking .actions { outline: 1px solid var(--accent); outline-offset: 8px; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
+.actions button { width: 100%; min-height: 58px; flex-direction: column; gap: 2px; }
+.actions button small { font-size: 12px; font-weight: 400; opacity: 0.8; }
+.after { margin: 0; font-size: 13px; color: var(--muted); }
+.undo { display: flex; justify-content: space-between; gap: 12px; margin: 12px 0 0; padding: 10px 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.undo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Setlist export */
+.export { margin-top: 24px; border-top: 1px solid var(--line-soft); }
+.export summary { padding: 14px 0; font-weight: 600; cursor: pointer; }
+.steps { margin: 0 0 16px; padding-left: 20px; color: var(--muted); }
+.steps li { margin-bottom: 6px; }
+.export textarea {
+  display: block; width: 100%; margin-bottom: 12px; padding: 10px 12px;
+  font: 13px/1.5 var(--mono); color: var(--muted); background: var(--card);
+  border: 1px solid var(--line); border-radius: 0; resize: vertical;
+}
+
+/* Demo controls: deliberately outside the app's look (dashed, mono) so nobody mistakes them for features. */
+.demo-toggle {
+  position: fixed; z-index: 20;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  min-height: 44px; font: 13px/1 var(--mono); background: var(--card); border: 1px dashed var(--fg);
+}
+.demo-toggle i { font-style: normal; color: var(--accent); }
+.sheet {
+  position: fixed; z-index: 19; left: 0; right: 0; bottom: 0;
+  max-height: 78vh; overflow-y: auto;
+  background: var(--card); border-top: 1px dashed var(--fg);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 16px calc(76px + env(safe-area-inset-bottom, 0px));
+}
+.sheet-inner { max-width: 520px; margin: 0 auto; display: grid; gap: 14px; }
+.sheet h2 { font-size: 22px; }
+.sheet p { margin: 0; font-size: 13px; color: var(--muted); }
+.friend-ctl { display: grid; gap: 8px; padding: 12px; border: 1px dashed var(--line-soft); }
+.friend-ctl h4 { margin: 0; font-size: 13px; }
+.friend-ctl .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.friend-ctl button { min-height: 40px; font-size: 13px; padding: 6px 10px; }
+.switch { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.switch input { width: 20px; height: 20px; accent-color: var(--accent); }
+.log { list-style: none; margin: 0; padding: 0; font: 12px/1.5 var(--mono); color: var(--muted); }
+.log li { padding: 4px 0; border-top: 1px solid var(--line-soft); }
+.sheet-foot { display: flex; gap: 8px; flex-wrap: wrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .disc, .record { transition: none; }
+  .now.playing .record::after, .now.previewing .record::after { animation: none; }
+  .track.fresh { animation: none; }
+  button:active, .button:active { transform: none; }
+}
+</style>
+
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <span class="brand">Playback</span>
+    <span class="who">Signed in as <span class="mono">you</span></span>
+  </header>
+  <p class="ticker" id="ticker" aria-live="polite"></p>
+  <main>
+    <div id="view-head"></div>
+    <!-- The Spotify player lives outside the re-rendered views: moving or re-creating its iframe would stop playback. -->
+    <div id="player-host" hidden>
+      <div class="sp-player"><div id="sp-frame"></div></div>
+      <p class="player-note" id="sp-hint">Tap play on the preview once. After that, each swipe plays the next song.</p>
+    </div>
+    <div id="view"></div>
+  </main>
+</div>
+
+<button class="demo-toggle" id="demo-toggle" type="button" aria-expanded="false" aria-controls="sheet">Demo controls</button>
+<section class="sheet" id="sheet" hidden aria-label="Demo controls">
+  <div class="sheet-inner" id="sheet-inner"></div>
+</section>
+
+<script>
+"use strict";
+// Real Spotify track IDs, so "Play full song in Spotify" and the export links work for real.
+const POOL = [
+  ["3n3Ppam7vgaVa1iaRUc9Lp", "Mr. Brightside", "The Killers"],
+  ["0VjIjW4GlUZAMYd2vXMi3b", "Blinding Lights", "The Weeknd"],
+  ["3AJwUDP919kvQ9QcozQPxg", "Yellow", "Coldplay"],
+  ["5ghIJDpPoe3CfHMGu71E6T", "Smells Like Teen Spirit", "Nirvana"],
+  ["1zi7xx7UVEFkmKfv06H8x0", "One Dance", "Drake"],
+  ["0nrRP2bk19rLc0orkWPQk2", "Wake Me Up", "Avicii"],
+  ["40riOy7x9W7GXjyGp4pjAv", "Hotel California", "Eagles"],
+  ["7ouMYWpwJ422jRcDASZB7P", "Knights of Cydonia", "Muse"],
+  ["4uLU6hMCjMI75M1A2tKUQC", "Never Gonna Give You Up", "Rick Astley"],
+  ["7qiZfU4dY1lWllzX7mPBI3", "Shape of You", "Ed Sheeran"],
+  ["3KkXRkHbMCARz0aVfEt68P", "Sunflower", "Post Malone, Swae Lee"],
+  ["2XU0oxnq2qxCpomAAuJY8K", "Dance Monkey", "Tones And I"],
+  ["6habFhsOp2NvshLv26DqMb", "Despacito", "Luis Fonsi"],
+  ["2takcwOaAZWiXQijPHIx7B", "Time Is Running Out", "Muse"],
+];
+const META = Object.fromEntries(POOL.map(([id, title, artist]) => [id, { title, artist }]));
+const KEY = "playback-demo-v1";
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function seed() {
+  let n = 0;
+  const t = (id, by, status) => ({ id, by, status, pos: ++n, decided: status === "soundcheck" ? 0 : n, title: META[id].title, artist: META[id].artist });
+  return {
+    seq: 100,
+    view: { screen: "changer", disc: "maya", tab: "soundcheck" },
+    autopilot: false,
+    log: ["Demo loaded: two discs, with Maya and with Theo."],
+    archives: [
+      { id: "maya", friend: "Maya", name: "Road trip", tracks: [
+        t("3n3Ppam7vgaVa1iaRUc9Lp", "friend", "setlist"),
+        t("0nrRP2bk19rLc0orkWPQk2", "me", "setlist"),
+        t("40riOy7x9W7GXjyGp4pjAv", "friend", "setlist"),
+        t("7ouMYWpwJ422jRcDASZB7P", "me", "encore"),
+        t("0VjIjW4GlUZAMYd2vXMi3b", "friend", "soundcheck"),
+        t("3AJwUDP919kvQ9QcozQPxg", "friend", "soundcheck"),
+        t("5ghIJDpPoe3CfHMGu71E6T", "friend", "soundcheck"),
+        t("1zi7xx7UVEFkmKfv06H8x0", "me", "soundcheck"),
+      ] },
+      { id: "theo", friend: "Theo", name: "", tracks: [
+        t("3KkXRkHbMCARz0aVfEt68P", "me", "setlist"),
+        t("6habFhsOp2NvshLv26DqMb", "friend", "setlist"),
+        t("2XU0oxnq2qxCpomAAuJY8K", "friend", "soundcheck"),
+        t("2takcwOaAZWiXQijPHIx7B", "friend", "soundcheck"),
+        t("7qiZfU4dY1lWllzX7mPBI3", "me", "soundcheck"),
+      ] },
+    ],
+  };
+}
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* demo still works without storage */ }
+}
+
+let S = load() || seed();
+const ui = { panel: false, error: "", shareText: "", playing: null, asking: null, pending: null, undo: null, undoTimer: 0, fresh: new Set(), copied: "" };
+
+// ---------- helpers
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const arch = (id) => S.archives.find((a) => a.id === id) || S.archives[0];
+const spotifyURL = (id) => "https://open.spotify.com/track/" + id;
+const deckOf = (a) => a.tracks.filter((t) => t.by === "friend" && t.status === "soundcheck").sort((x, y) => x.pos - y.pos);
+const waitingOf = (a) => a.tracks.filter((t) => t.by === "me" && t.status === "soundcheck").sort((x, y) => x.pos - y.pos);
+const listOf = (a, status) => a.tracks.filter((t) => t.status === status).sort((x, y) => x.decided - y.decided);
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+function log(msg) { S.log.unshift(msg); S.log = S.log.slice(0, 12); }
+
+// Real album art (from Spotify oEmbed). Where images from other sites are blocked (inside a Claude
+// artifact) or fail, a generated sleeve takes their place.
+const ART = {
+  "3n3Ppam7vgaVa1iaRUc9Lp": "ab67616d00001e029c284a6855f4945dc5a3cd73",
+  "0VjIjW4GlUZAMYd2vXMi3b": "ab67616d00001e028863bc11d2aa12b54f5aeb36",
+  "3AJwUDP919kvQ9QcozQPxg": "ab67616d00001e029164bafe9aaa168d93f4816a",
+  "5ghIJDpPoe3CfHMGu71E6T": "ab67616d00001e02e175a19e530c898d167d39bf",
+  "1zi7xx7UVEFkmKfv06H8x0": "ab67616d00001e029416ed64daf84936d89e671c",
+  "0nrRP2bk19rLc0orkWPQk2": "ab67616d00001e02e14f11f796cef9f9a82691a7",
+  "40riOy7x9W7GXjyGp4pjAv": "ab67616d00001e024637341b9f507521afa9a778",
+  "7ouMYWpwJ422jRcDASZB7P": "ab67616d00001e0228933b808bfb4cbbd0385400",
+  "4uLU6hMCjMI75M1A2tKUQC": "ab67616d00001e02255e131abc1410833be95673",
+  "7qiZfU4dY1lWllzX7mPBI3": "ab67616d00001e02ba5db46f4b838ef6027e6f96",
+  "3KkXRkHbMCARz0aVfEt68P": "ab67616d00001e02e2e352d89826aef6dbd5ff8f",
+  "2XU0oxnq2qxCpomAAuJY8K": "ab67616d00001e024825aaa2ef0d72461644f113",
+  "6habFhsOp2NvshLv26DqMb": "ab67616d00001e02ef0d4234e1a645740f77d59c",
+  "2takcwOaAZWiXQijPHIx7B": "ab67616d00001e028cb690f962092fd44bbe2bf4",
+};
+function art(id) {
+  const gen = cover(id);
+  const src = ART[id] ? "https://i.scdn.co/image/" + ART[id] : gen;
+  return `src="${src}" data-fallback="${gen}"`;
+}
+document.addEventListener("error", (e) => {
+  const img = e.target;
+  if (img instanceof HTMLImageElement && img.dataset.fallback && img.src !== img.dataset.fallback) img.src = img.dataset.fallback;
+}, true);
+
+const PALETTES = [
+  ["#1f3a5f", "#f2c14e"], ["#c0392b", "#f6ead4"], ["#2e5e4e", "#e8d8b0"], ["#e8b04a", "#1d1915"],
+  ["#5b4a8a", "#f0e2c8"], ["#141210", "#e0543f"], ["#d9cfc1", "#22313f"], ["#3d6b8f", "#f6d6c2"],
+  ["#8a3b2e", "#f2c9a0"], ["#e6dccb", "#9a2d22"], ["#284139", "#f8b24d"], ["#f0c9b8", "#2b2a4c"],
+];
+const coverCache = new Map();
+function cover(id) {
+  if (coverCache.has(id)) return coverCache.get(id);
+  let h = 2166136261;
+  for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  const [bg, fg] = PALETTES[h % PALETTES.length];
+  const m = (h >>> 8) % 5;
+  const k = (h >>> 12) % 100;
+  let art = "";
+  if (m === 0) art = `<circle cx="${30 + k % 40}" cy="${35 + k % 30}" r="34" fill="${fg}"/>`;
+  else if (m === 1) art = Array.from({ length: 7 }, (_, i) => `<rect x="0" y="${i * 14 + 4}" width="100" height="6" fill="${fg}"/>`).join("");
+  else if (m === 2) art = `<path d="M10 78 A40 40 0 0 1 90 78 Z" fill="${fg}"/><rect x="10" y="84" width="80" height="3" fill="${fg}"/>`;
+  else if (m === 3) art = Array.from({ length: 25 }, (_, i) => `<circle cx="${14 + (i % 5) * 18}" cy="${14 + Math.floor(i / 5) * 18}" r="${(i + k) % 3 === 0 ? 6 : 3}" fill="${fg}"/>`).join("");
+  else art = `<path d="M50 ${12 + k % 10} L88 86 L12 86 Z" fill="none" stroke="${fg}" stroke-width="6"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="${bg}"/>${art}</svg>`;
+  const uri = "data:image/svg+xml," + encodeURIComponent(svg);
+  coverCache.set(id, uri);
+  return uri;
+}
+
+// ---------- actions
+function go(view) { Object.assign(S.view, view); ui.error = ""; ui.asking = null; save(); render(); window.scrollTo(0, 0); }
+
+function decide(aid, tid, act) {
+  const a = arch(aid);
+  const t = a.tracks.find((x) => x.id === tid);
+  if (!t || t.status !== "soundcheck") return;
+  clearTimeout(ui.undoTimer);
+  ui.undo = { aid, tid, act, prev: { status: t.status, pos: t.pos, decided: t.decided } };
+  ui.undoTimer = setTimeout(() => { ui.undo = null; render(); }, 6000);
+  if (act === "later") t.pos = ++S.seq;
+  else { t.status = { approve: "setlist", encore: "encore", skip: "skipped" }[act]; t.decided = ++S.seq; }
+  const verb = { approve: "added " + t.title + " to the setlist", later: "put " + t.title + " to the back", encore: "kept " + t.title + " as an encore", skip: "skipped " + t.title }[act];
+  log("You " + verb + ".");
+  if (act === "approve") ui.fresh.add(tid);
+  ui.asking = null; ui.playing = null;
+  save(); render();
+}
+
+function undo() {
+  const u = ui.undo;
+  if (!u) return;
+  const t = arch(u.aid).tracks.find((x) => x.id === u.tid);
+  if (t) Object.assign(t, u.prev);
+  log("You undid that.");
+  ui.undo = null; clearTimeout(ui.undoTimer);
+  save(); render();
+}
+
+function promote(aid, tid) {
+  const t = arch(aid).tracks.find((x) => x.id === tid);
+  if (!t) return;
+  t.status = "setlist"; t.decided = ++S.seq;
+  ui.fresh.add(tid);
+  log("You promoted " + t.title + " to the setlist.");
+  save(); render();
+}
+
+function friendSends(aid) {
+  const a = arch(aid);
+  const have = new Set(a.tracks.map((t) => t.id));
+  const left = POOL.filter(([id]) => !have.has(id));
+  if (!left.length) { log(a.friend + " is out of demo songs. Reset the demo for more."); save(); render(); return; }
+  const [id, title, artist] = left[Math.floor(Math.random() * left.length)];
+  a.tracks.push({ id, by: "friend", status: "soundcheck", pos: ++S.seq, decided: 0, title, artist });
+  ui.fresh.add(id);
+  log(a.friend + " sent you " + title + ".");
+  save(); render();
+}
+
+function friendDecides(aid) {
+  const a = arch(aid);
+  const t = waitingOf(a)[0];
+  if (!t) { log("None of your picks are waiting with " + a.friend + "."); save(); render(); return; }
+  const r = Math.random();
+  if (r < 0.6) { t.status = "setlist"; log(a.friend + " added your pick " + t.title + " to the setlist."); ui.fresh.add(t.id); }
+  else if (r < 0.8) { t.status = "encore"; log(a.friend + " kept your pick " + t.title + " as an encore."); ui.fresh.add(t.id); }
+  else { t.status = "skipped"; log(a.friend + " skipped your pick " + t.title + "."); }
+  t.decided = ++S.seq;
+  save(); render();
+}
+
+const LINK = /(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/|spotify:track:)([A-Za-z0-9]{22})/;
+function share(aid, text) {
+  const a = arch(aid);
+  const m = LINK.exec(text);
+  if (!m) { ui.error = "That isn't a Spotify song link. In Spotify, tap Share, then Copy link, and paste it here."; render(); return; }
+  const id = m[1];
+  if (a.tracks.some((t) => t.id === id)) { ui.error = "That song is already in your archive with " + a.friend + "."; render(); return; }
+  const meta = META[id] || { title: "Song " + id.slice(0, 6), artist: "Spotify" };
+  a.tracks.push({ id, by: "me", status: "soundcheck", pos: ++S.seq, decided: 0, title: meta.title, artist: meta.artist });
+  ui.error = ""; ui.shareText = ""; ui.fresh.add(id);
+  log("You sent " + meta.title + " to " + a.friend + ".");
+  if (S.autopilot) setTimeout(() => friendDecides(aid), 7000);
+  save(); render();
+}
+
+// ---------- silent preview (the real app plays Spotify's 30-second preview here)
+const pv = { id: null, t: 0, timer: 0, armed: false };
+function pvStart(id) {
+  clearInterval(pv.timer);
+  pv.id = id; pv.t = 0; pv.armed = true;
+  pv.timer = setInterval(() => {
+    pv.t += 0.25;
+    if (pv.t >= 30) { pvStop(false); return; }
+    pvPaint();
+  }, 250);
+  pvPaint();
+}
+function pvStop(disarm) {
+  clearInterval(pv.timer); pv.timer = 0;
+  if (disarm) pv.armed = false;
+  pvPaint();
+}
+function pvPaint() {
+  const btn = document.getElementById("pv-btn");
+  if (!btn) return;
+  const on = pv.timer !== 0;
+  btn.textContent = on ? "Pause" : "▶ Preview";
+  const s = Math.floor(pv.t);
+  document.getElementById("pv-time").textContent = "0:" + String(s).padStart(2, "0") + " / 0:30";
+  document.getElementById("pv-bar").style.width = (pv.t / 30) * 100 + "%";
+  document.querySelector(".now")?.classList.toggle("previewing", on);
+}
+
+// ---------- views
+function row(a, t, opts = {}) {
+  const from = t.by === "me" ? "from you" : "from " + a.friend;
+  const fresh = ui.fresh.has(t.id) ? " fresh" : "";
+  return `<li class="track${fresh}">
+    <img class="thumb" ${art(t.id)} alt="">
+    <a class="track-title" href="${spotifyURL(t.id)}" target="_blank" rel="noopener"><span>${esc(t.title)}</span><small>${esc(t.artist)}, ${from}</small></a>
+    ${opts.trail || ""}
+  </li>`;
+}
+
+function changerView() {
+  const a = arch(S.view.disc);
+  const deck = deckOf(a);
+  const setlist = listOf(a, "setlist");
+  const waiting = waitingOf(a);
+  const slots = S.archives.map((x) => {
+    const n = deckOf(x).length;
+    return `<button class="slot${x.id === a.id ? " active" : ""}" type="button" data-disc="${x.id}" aria-pressed="${x.id === a.id}">
+      <span class="disc"><span>${esc(x.friend[0])}</span></span>
+      <span>${esc(x.friend)}</span>
+      ${n ? `<span class="badge" aria-label="${plural(n, "song", "songs")} waiting">${n}</span>` : ""}
+    </button>`;
+  }).join("");
+  return `
+    <nav class="tray" aria-label="Your discs">${slots}</nav>
+    <section class="disc-face">
+      ${a.name ? `<p class="eyebrow">${esc(a.name)}</p>` : ""}
+      <h2>with ${esc(a.friend)}</h2>
+      <button class="${deck.length ? "primary" : ""} block" type="button" data-open="soundcheck">${deck.length ? "Soundcheck " + plural(deck.length, "song", "songs") : "Open"}</button>
+      <h3>Setlist</h3>
+      ${setlist.length ? `<ol class="tracks">${setlist.slice(0, 5).map((t) => row(a, t)).join("")}</ol>` : `<p class="muted">No setlist yet.</p>`}
+      ${setlist.length > 5 ? `<p class="hint"><button class="linkish" type="button" data-open="setlist">All ${setlist.length} songs</button></p>` : ""}
+      <p class="hint">${waiting.length ? plural(waiting.length, "of your picks is", "of your picks are") + " waiting with " + esc(a.friend) + "." : "Nothing of yours waiting with " + esc(a.friend) + "."}</p>
+    </section>
+    ${shareBar(a)}`;
+}
+
+function shareBar(a) {
+  return `<form class="share-bar" id="share-form" novalidate>
+    <label for="share-input">Share a Spotify song with ${esc(a.friend)}</label>
+    <div class="share-row">
+      <input id="share-input" type="text" inputmode="url" autocomplete="off" placeholder="open.spotify.com/track/…" value="${esc(ui.shareText)}">
+      <button class="ink" type="submit">Share</button>
+    </div>
+    ${ui.error ? `<p class="error" role="alert">${esc(ui.error)}</p>` : ""}
+    <p class="hint">Try <button class="linkish" type="button" id="paste-sample">a sample link</button>.</p>
+  </form>`;
+}
+
+function archiveView() {
+  const a = arch(S.view.disc);
+  const deck = deckOf(a), setlist = listOf(a, "setlist"), encore = listOf(a, "encore");
+  const tab = S.view.tab;
+  const tabBtn = (id, label, n) => `<button type="button" data-tab="${id}" aria-pressed="${tab === id}">${label} <span class="count">${n}</span></button>`;
+  let body = "";
+  if (tab === "soundcheck") body = soundcheckView(a, deck);
+  else if (tab === "setlist") body = setlistView(a, setlist);
+  else body = encoreView(a, encore);
+  const head = `
+    <button class="linkish back" type="button" data-home>← All discs</button>
+    ${a.name ? `<p class="eyebrow" style="margin-top:16px">${esc(a.name)}</p>` : ""}
+    <h1 style="${a.name ? "" : "margin-top:16px"}">with ${esc(a.friend)}</h1>
+    <nav class="tabs" aria-label="Archive sections">${tabBtn("soundcheck", "Soundcheck", deck.length)}${tabBtn("setlist", "Setlist", setlist.length)}${tabBtn("encore", "Encore", encore.length)}</nav>`;
+  return { head, body };
+}
+
+function soundcheckView(a, deck) {
+  const waiting = waitingOf(a);
+  const undoLine = ui.undo && ui.undo.aid === a.id
+    ? `<div class="undo"><span>${esc({ approve: "Added to the setlist", later: "Moved to the back", encore: "Kept as an encore", skip: "Skipped" }[ui.undo.act])}: ${esc(arch(ui.undo.aid).tracks.find((t) => t.id === ui.undo.tid)?.title || "")}</span><button class="linkish" type="button" data-undo>Undo</button></div>`
+    : "";
+  const mine = `<h3>Your picks with ${esc(a.friend)}</h3>
+    ${waiting.length ? `<ul class="tracks">${waiting.map((t) => row(a, t, { trail: `<span class="tag">Waiting</span>` })).join("")}</ul>` : `<p class="muted" style="margin:0">None waiting. Share a link from the disc to send one.</p>`}`;
+  if (!deck.length) {
+    return `<div class="empty-wrap"><p class="empty" style="padding-bottom:12px">Nothing waiting from ${esc(a.friend)}.</p>
+      <button type="button" data-send="${a.id}">Ask ${esc(a.friend)} for a song</button></div>${undoLine}${mine}`;
+  }
+  const t = deck[0];
+  const cls = ["now", ui.playing === t.id ? "playing" : "", ui.asking === t.id ? "asking" : ""].join(" ");
+  const silent = sp.ctl ? "" : `
+    <div class="player">
+      <button type="button" id="pv-btn">▶ Preview</button>
+      <div class="bar"><i id="pv-bar"></i></div>
+      <span class="time mono" id="pv-time">0:00 / 0:30</span>
+    </div>
+    <p class="player-note">In the app this plays Spotify's 30-second preview and moves on by itself after each swipe. It's silent here because this page can't load Spotify's player.</p>`;
+  return `${silent}
+    <section class="${cls}" data-track="${t.id}">
+      <div class="swipe" id="swipe">
+        <div class="sleeve">
+          <span class="record" aria-hidden="true"></span>
+          <img class="cover" ${art(t.id)} alt="" draggable="false">
+          <span class="stamp stamp-yes" aria-hidden="true">Setlist</span>
+          <span class="stamp stamp-no" aria-hidden="true">Skip</span>
+        </div>
+        <h2 class="now-title">${esc(t.title)}</h2>
+        <p class="now-from">${esc(t.artist)}. Shared by ${esc(a.friend)}</p>
+      </div>
+      <p class="swipe-hint">Swipe the sleeve right for the setlist, left to skip.</p>
+      <a class="button ink block" id="listen" href="${spotifyURL(t.id)}" target="_blank" rel="noopener">▶ Play full song in Spotify</a>
+      <p class="ask" ${ui.asking === t.id ? "" : "hidden"}>Back from Spotify. How was it?</p>
+      <div class="actions" id="actions">
+        <button class="primary" type="button" data-act="approve">Approve<small>Add to the setlist</small></button>
+        <button type="button" data-act="later">Later<small>Back of the queue</small></button>
+        <button type="button" data-act="encore">Encore<small>Keep it, off the setlist</small></button>
+        <button class="danger" type="button" data-act="skip">Skip<small>Drop it</small></button>
+      </div>
+      <p class="after">${deck.length > 1 ? plural(deck.length - 1, "more song", "more songs") + " after this." : "Last one from " + esc(a.friend) + "."}</p>
+    </section>
+    ${undoLine}
+    ${mine}`;
+}
+
+function setlistView(a, list) {
+  if (!list.length) return `<p class="empty">No setlist yet. Approve a song from ${esc(a.friend)} to start one.</p>`;
+  const links = list.map((t) => spotifyURL(t.id)).join("\n");
+  return `<ol class="tracks">${list.map((t) => row(a, t)).join("")}</ol>
+    <details class="export">
+      <summary>Export to a Spotify playlist</summary>
+      <ol class="steps">
+        <li>Copy the song links below.</li>
+        <li>In the Spotify app on a computer, make a new playlist.</li>
+        <li>Click into the empty playlist and paste. Spotify adds every song.</li>
+      </ol>
+      <textarea id="links" rows="${Math.min(list.length, 6)}" readonly aria-label="Setlist song links">${esc(links)}</textarea>
+      <button class="ink" type="button" id="copy-links">${ui.copied || "Copy song links"}</button>
+    </details>`;
+}
+
+function encoreView(a, list) {
+  if (!list.length) return `<p class="empty">No encores yet. Tap Encore on a song you want to keep off the setlist.</p>`;
+  return `<ol class="tracks">${list.map((t) => row(a, t, {
+    trail: t.by === "friend"
+      ? `<button class="small-button" type="button" data-promote="${t.id}">To setlist</button>`
+      : `<span class="tag">${esc(a.friend)}'s call</span>`,
+  })).join("")}</ol>`;
+}
+
+function sheetView() {
+  const ctl = S.archives.map((a) => `<div class="friend-ctl">
+      <h4>Pretend to be ${esc(a.friend)}</h4>
+      <div class="row">
+        <button type="button" data-send="${a.id}">Send me a song</button>
+        <button type="button" data-judge="${a.id}">Decide on my pick</button>
+      </div>
+    </div>`).join("");
+  return `<h2>Demo controls</h2>
+    <p>Everything is simulated in this browser. Use these to act as the friends on the other end.</p>
+    ${ctl}
+    <label class="switch"><input type="checkbox" id="autopilot" ${S.autopilot ? "checked" : ""}> Autopilot: friends send and decide every 12 seconds</label>
+    <ul class="log">${S.log.slice(0, 6).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+    <div class="sheet-foot"><button class="danger small-button" type="button" id="reset">Reset demo</button></div>`;
+}
+
+// ---------- render + wiring
+const view = document.getElementById("view");
+const viewHead = document.getElementById("view-head");
+function render() {
+  if (S.view.screen === "archive") {
+    const { head, body } = archiveView();
+    viewHead.innerHTML = head;
+    view.innerHTML = body;
+  } else {
+    viewHead.innerHTML = "";
+    view.innerHTML = changerView();
+  }
+  document.getElementById("ticker").innerHTML = S.log[0] ? "Latest: <b>" + esc(S.log[0]) + "</b>" : "";
+  if (ui.panel) document.getElementById("sheet-inner").innerHTML = sheetView();
+  afterRender();
+  // A row fades in once; later renders show it plain.
+  ui.fresh.clear();
+}
+
+function afterRender() {
+  const now = view.querySelector(".now");
+  const top = now?.dataset.track || null;
+  if (sp.ctl) spFollow(top);
+  else if (!top) pvStop(true);
+  else if (pv.armed && pv.id !== top) pvStart(top);
+  else pvPaint();
+  const sw = document.getElementById("swipe");
+  if (sw) bindSwipe(sw);
+}
+
+// ---------- Spotify preview player (official iFrame API). Loads on a normal web page; blocked inside
+// a Claude artifact, where the silent preview strip stands in. One controller for the whole session.
+const sp = { ctl: null, uri: "", started: false, playing: false, hintTimer: 0 };
+const playerHost = document.getElementById("player-host");
+const spHint = document.getElementById("sp-hint");
+
+window.onSpotifyIframeApiReady = (api) => {
+  const first = deckOf(arch(S.view.disc))[0]?.id || POOL[0][0];
+  api.createController(document.getElementById("sp-frame"), { width: "100%", height: 80, uri: "spotify:track:" + first }, (ctl) => {
+    sp.ctl = ctl;
+    sp.uri = "spotify:track:" + first;
+    pvStop(true);
+    ctl.addListener("playback_update", (e) => {
+      const d = e.data || {};
+      sp.playing = !d.isPaused && d.position < d.duration;
+      if (sp.playing) { sp.started = true; spHint.hidden = true; }
+      view.querySelector(".now")?.classList.toggle("previewing", sp.playing);
+    });
+    render();
+  });
+};
+
+function spFollow(top) {
+  playerHost.hidden = !top;
+  if (!top) { if (sp.playing) sp.ctl.pause(); return; }
+  view.querySelector(".now")?.classList.toggle("previewing", sp.playing);
+  const uri = "spotify:track:" + top;
+  if (uri === sp.uri) return;
+  sp.uri = uri;
+  sp.ctl.loadUri(uri);
+  if (!sp.started) return;
+  // After the first tap the browser usually lets later previews start by themselves; nudge once, then ask.
+  sp.ctl.play();
+  setTimeout(() => { if (!sp.playing) sp.ctl.play(); }, 600);
+  clearTimeout(sp.hintTimer);
+  sp.hintTimer = setTimeout(() => {
+    if (!sp.playing) { spHint.textContent = "Tap play to hear this one."; spHint.hidden = false; }
+  }, 2500);
+}
+
+function flyOut(act, done) {
+  const sw = document.getElementById("swipe");
+  if (!sw || reduced) { done(); return; }
+  const w = sw.offsetWidth;
+  const to = { approve: `translateX(${w * 1.4}px) rotate(14deg)`, skip: `translateX(${-w * 1.4}px) rotate(-14deg)`, later: "translateY(48px)", encore: "translateY(-48px)" }[act];
+  sw.style.transition = "transform 260ms var(--ease), opacity 260ms var(--ease)";
+  sw.style.transform = to;
+  sw.style.opacity = act === "later" || act === "encore" ? "0" : "1";
+  if (act === "approve") sw.style.setProperty("--yes", "1");
+  if (act === "skip") sw.style.setProperty("--no", "1");
+  setTimeout(done, 260);
+}
+
+let busy = false;
+function act(name) {
+  if (busy) return;
+  const a = arch(S.view.disc);
+  const top = deckOf(a)[0];
+  if (!top) return;
+  busy = true;
+  flyOut(name, () => { busy = false; decide(a.id, top.id, name); });
+}
+
+function bindSwipe(el) {
+  let d = null;
+  el.addEventListener("pointerdown", (e) => {
+    if (busy || e.button !== 0) return;
+    d = { x: e.clientX, y: e.clientY, t: performance.now(), dx: 0, on: false, id: e.pointerId };
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.on) {
+      if (Math.abs(dx) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx)) { d = null; return; }
+      d.on = true;
+      el.setPointerCapture(e.pointerId);
+      el.style.transition = "none";
+    }
+    d.dx = dx;
+    const w = el.offsetWidth;
+    el.style.transform = `translateX(${dx}px) rotate(${dx / 24}deg)`;
+    el.style.setProperty("--yes", String(Math.max(0, Math.min(1, dx / (w * 0.33)))));
+    el.style.setProperty("--no", String(Math.max(0, Math.min(1, -dx / (w * 0.33)))));
+  });
+  const end = (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    const { dx, t, on } = d;
+    d = null;
+    if (!on) return;
+    const w = el.offsetWidth;
+    const v = Math.abs(dx) / Math.max(1, performance.now() - t);
+    if (Math.abs(dx) > w * 0.33 || v > 0.6) { act(dx > 0 ? "approve" : "skip"); return; }
+    el.style.transition = "transform 200ms var(--ease)";
+    el.style.transform = "";
+    el.style.setProperty("--yes", "0");
+    el.style.setProperty("--no", "0");
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button, a");
+  if (!b) return;
+  const ds = b.dataset;
+  if (ds.disc) { S.view.disc = ds.disc; ui.error = ""; save(); render(); }
+  else if (ds.open) go({ screen: "archive", tab: ds.open });
+  else if (ds.home !== undefined) go({ screen: "changer" });
+  else if (ds.tab) { go({ tab: ds.tab }); ui.copied = ""; }
+  else if (ds.act) act(ds.act);
+  else if (ds.undo !== undefined) undo();
+  else if (ds.promote) promote(S.view.disc, ds.promote);
+  else if (ds.send) friendSends(ds.send);
+  else if (ds.judge) friendDecides(ds.judge);
+  else if (b.id === "pv-btn") {
+    const top = view.querySelector(".now")?.dataset.track;
+    if (pv.timer) pvStop(true); else if (top) { if (pv.id !== top) pvStart(top); else { pv.armed = true; pvResume(); } }
+  }
+  else if (b.id === "listen") {
+    ui.playing = ui.pending = b.closest(".now").dataset.track;
+    pvStop(true);
+    if (sp.playing) sp.ctl.pause();
+    b.closest(".now").classList.add("playing");
+  }
+  else if (b.id === "paste-sample") {
+    const a = arch(S.view.disc);
+    const have = new Set(a.tracks.map((t) => t.id));
+    const pick = POOL.find(([id]) => !have.has(id));
+    ui.shareText = pick ? spotifyURL(pick[0]) : spotifyURL(POOL[0][0]);
+    ui.error = "";
+    render();
+    document.getElementById("share-input")?.focus();
+  }
+  else if (b.id === "copy-links") copyLinks(b);
+  else if (b.id === "demo-toggle") togglePanel();
+  else if (b.id === "reset") {
+    pvStop(true);
+    S = seed(); ui.undo = null; ui.playing = ui.asking = ui.pending = null; ui.error = ""; ui.shareText = "";
+    save(); render(); window.scrollTo(0, 0);
+  }
+});
+
+function pvResume() {
+  clearInterval(pv.timer);
+  pv.timer = setInterval(() => {
+    pv.t += 0.25;
+    if (pv.t >= 30) { pvStop(false); return; }
+    pvPaint();
+  }, 250);
+  pvPaint();
+}
+
+function copyLinks(btn) {
+  const ta = document.getElementById("links");
+  const flash = (msg) => { ui.copied = msg; btn.textContent = msg; setTimeout(() => { ui.copied = ""; if (btn.isConnected) btn.textContent = "Copy song links"; }, 2000); };
+  const fallback = () => { ta.focus(); ta.select(); flash("Selected, now copy"); };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(ta.value).then(() => flash("Copied"), fallback);
+  else fallback();
+}
+
+function togglePanel() {
+  ui.panel = !ui.panel;
+  const sheet = document.getElementById("sheet");
+  const btn = document.getElementById("demo-toggle");
+  sheet.hidden = !ui.panel;
+  btn.setAttribute("aria-expanded", String(ui.panel));
+  btn.textContent = ui.panel ? "Close" : "Demo controls";
+  if (ui.panel) document.getElementById("sheet-inner").innerHTML = sheetView();
+}
+
+document.addEventListener("submit", (e) => {
+  if (e.target.id !== "share-form") return;
+  e.preventDefault();
+  share(S.view.disc, document.getElementById("share-input").value.trim());
+});
+document.addEventListener("input", (e) => { if (e.target.id === "share-input") ui.shareText = e.target.value; });
+document.addEventListener("change", (e) => {
+  if (e.target.id === "autopilot") { S.autopilot = e.target.checked; log(S.autopilot ? "Autopilot on." : "Autopilot off."); save(); render(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (S.view.screen !== "archive" || S.view.tab !== "soundcheck") return;
+  if (e.target.closest?.("input, textarea")) return;
+  if (e.key === "ArrowRight") act("approve");
+  else if (e.key === "ArrowLeft") act("skip");
+});
+
+// Round trip: tapping "Play full song" opens Spotify; when this page is visible again, ask how it was.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !ui.pending) return;
+  ui.asking = ui.pending; ui.pending = null;
+  render();
+  document.getElementById("actions")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+});
+
+// Autopilot: the friends act on their own while you show it off.
+setInterval(() => {
+  if (!S.autopilot || busy) return;
+  const a = S.archives[Math.floor(Math.random() * S.archives.length)];
+  if (waitingOf(a).length && Math.random() < 0.4) friendDecides(a.id); else friendSends(a.id);
+}, 12000);
+
+render();
+
+// Spotify's player script. Inside a Claude artifact it's blocked and the silent strip stays.
+const spScript = document.createElement("script");
+spScript.src = "https://open.spotify.com/embed/iframe-api/v1";
+spScript.async = true;
+document.head.appendChild(spScript);
+</script>
+
+</body>
+</html>
