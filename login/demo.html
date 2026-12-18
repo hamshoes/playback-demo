@@ -1,0 +1,433 @@
+<!doctype html>
+<!-- Login redesign: phone prototype of ./flows (sign in, sign up). Reference for the real app.
+     Open this file in a browser (phone-sized window or device mode). Published copy is a private Claude artifact;
+     the link is in ./README.md. Keep both in step. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Playback Login</title>
+<meta name="theme-color" content="#000000">
+<style>
+  /* Login (design/views/login): one form, one button that flips between Sign in (blue) and Sign up (green).
+     Token IDs match design/colours.md. */
+  :root {
+    --c1: #f2f2f7; --c2: #ffffff; --c3: #bdb7c8; --c4: #17141c; --c5: #5f5a68; --c6: #dcd7fa; --c7: #7b6fd6; --c8: #5a4fb0;
+    --c9: #000000; --c10: #ffffff; --c11: #ff3b30; --c12: #ffcc00; --c13: #b4f0a8; --c14: #a9c8ff;
+    --ease: cubic-bezier(0.2, 0, 0, 1); --move: 420ms;
+    color-scheme: light; background: var(--c1);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  body { margin: 0; background: var(--c1); color: var(--c4); font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; }
+
+  .head { position: fixed; z-index: 7; top: 0; left: 0; right: 0; height: calc(env(safe-area-inset-top, 0px) + 84px); background: var(--c9); }
+  .head::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 48px; background: linear-gradient(var(--c9), transparent); }
+  .foot { position: fixed; z-index: 7; bottom: 0; left: 0; right: 0; height: calc(env(safe-area-inset-bottom, 0px) + 24px); background: var(--c9); }
+
+  /* Both screens live in a clipped stage so the one waiting off to the side never widens the page. */
+  .stage { position: fixed; inset: 0; overflow: hidden; }
+  .screen {
+    position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end;
+    padding: calc(env(safe-area-inset-top, 0px) + 140px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 56px) max(16px, env(safe-area-inset-left, 0px));
+    transition: transform var(--move) var(--ease);
+  }
+  .col { width: 100%; max-width: 358px; margin: 0 auto; display: flex; flex-direction: column; }
+  .lede { font-size: 15px; color: var(--c5); margin: 0 0 20px; text-align: center; }
+  .field {
+    height: 48px; border-radius: 24px; background: var(--c2); border: 1px solid var(--c3); padding: 0 20px;
+    font: 16px -apple-system, Helvetica, sans-serif; color: var(--c4); outline: none; width: 100%;
+  }
+  .field::placeholder { color: var(--c5); }
+  .field:focus-visible { border-color: var(--c8); }
+  .field + .field { margin-top: 12px; }
+  .msg { min-height: 20px; margin: 8px 0 0; padding: 0 20px; font-size: 13px; color: var(--c11); }
+  .flipper { margin-top: 16px; perspective: 600px; }
+  .main {
+    width: 100%; height: 52px; border: 0; border-radius: 26px; cursor: pointer;
+    font: 700 16px -apple-system, Helvetica, sans-serif; color: var(--c4); background: var(--c14);
+    transition: background-color 200ms;
+  }
+  .main.up { background: var(--c13); }
+  .main.bad { background: var(--c11); }
+  .main:active { transform: translateY(1px); }
+  .main:focus-visible, .option:focus-visible { outline: 3px solid var(--c8); outline-offset: 3px; }
+  .option { margin-top: 8px; height: 44px; border: 0; background: none; cursor: pointer; font: 15px -apple-system, Helvetica, sans-serif; color: var(--c5); }
+  .option b { color: var(--c4); }
+  .demo { margin-top: 4px; text-align: center; font-size: 12px; color: var(--c5); }
+
+  .arch { transform: translateX(100%); justify-content: flex-start; padding-top: calc(env(safe-area-inset-top, 0px) + 112px); }
+  .arch .col { gap: 8px; }
+  .empty { margin: auto; text-align: center; color: var(--c5); font-size: 15px; max-width: 260px; }
+  .more { margin-top: 8px; text-align: center; font-size: 14px; }
+  .more a { color: var(--c8); font-weight: 600; }
+  body.in .login { transform: translateX(-100%); }
+  body.in .arch { transform: none; }
+  @media (prefers-reduced-motion: reduce) { :root { --move: 1ms; } }
+/* PB-SHARED-START */
+  /* ---- Shared: title bar (design/components.md#title-bar) ---- */
+  .tbar {
+    position: fixed; z-index: 8; top: calc(env(safe-area-inset-top, 0px) + 6px);
+    left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px));
+    height: 44px; display: grid; grid-template-columns: 36px 1fr 36px; gap: 12px; align-items: center; color: var(--c10);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+  .tb-back {
+    width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0 2px 2px 0; cursor: pointer;
+    background: color-mix(in srgb, var(--c10) 14%, transparent); color: var(--c10);
+    display: flex; align-items: center; justify-content: center; font: 400 26px/1 -apple-system, Helvetica, sans-serif; text-decoration: none;
+  }
+  .tb-back.close { font-size: 18px; padding: 0; }
+  .tb-title { min-width: 0; text-align: center; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Suggest: a blue send symbol in the same circle as Back, so the bar stays symmetrical. */
+  .tb-suggest {
+    width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0 0 0 2px; cursor: pointer;
+    background: color-mix(in srgb, var(--c10) 14%, transparent); color: var(--c14, #a9c8ff);
+    display: flex; align-items: center; justify-content: center; font: 400 17px/1 -apple-system, Helvetica, sans-serif;
+  }
+  /* Tier 2: the view's name, under the global tier. */
+  .tsub {
+    position: fixed; z-index: 8; top: calc(env(safe-area-inset-top, 0px) + 50px); left: 0; right: 0; height: 28px;
+    display: flex; align-items: center; justify-content: center; color: var(--c10); opacity: 0.6;
+    font: 700 13px -apple-system, Helvetica, sans-serif; letter-spacing: 0.04em; pointer-events: none;
+  }
+  .tb-back:focus-visible, .tb-suggest:focus-visible { outline: 2px solid var(--c10); outline-offset: 2px; }
+
+  /* ---- Shared: status pill ---- */
+  .pb-status {
+    position: fixed; z-index: 9; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 104px);
+    transform: translateX(-50%); max-width: calc(100% - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: var(--c12); color: var(--c4); border-radius: 999px; padding: 8px 16px;
+    font: 700 13px -apple-system, Helvetica, sans-serif; opacity: 0; pointer-events: none;
+  }
+
+  /* ---- Shared: Suggest a song sheet (design/views/suggest) ---- */
+  .sg {
+    position: fixed; inset: 0; z-index: 10; background: var(--c1); color: var(--c4);
+    display: flex; flex-direction: column; transform: translateY(100%); visibility: hidden;
+    transition: transform var(--move, 420ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)), visibility 0s linear var(--move, 420ms);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; touch-action: pan-y;
+  }
+  .sg.open { transform: none; visibility: visible; transition: transform var(--move, 420ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)); }
+  .sg-head { flex: none; height: calc(env(safe-area-inset-top, 0px) + 56px); background: var(--c9); }
+  .sg .tbar { position: absolute; }
+  .sg-body {
+    flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+    display: flex; flex-direction: column; gap: 8px; -webkit-user-select: text; user-select: text;
+  }
+  .sg-field { display: flex; align-items: center; gap: 8px; height: 48px; border-radius: 24px; background: var(--c2); border: 1px solid var(--c3); padding: 0 6px 0 18px; }
+  .sg-field.bad { border-color: var(--c11); }
+  .sg-field input { flex: 1; min-width: 0; border: 0; background: none; font: 16px -apple-system, Helvetica, sans-serif; color: var(--c4); outline: none; }
+  .sg-field input::placeholder { color: var(--c5); }
+  .sg-paste { flex: none; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--c3); background: var(--c1); color: var(--c4); font: 600 14px -apple-system, Helvetica, sans-serif; cursor: pointer; }
+  .sg-hint { min-height: 20px; padding: 0 18px; font-size: 13px; color: var(--c5); }
+  .sg-song { position: relative; height: 80px; border-radius: 12px; background: var(--c2); border: 1px solid var(--c3); overflow: hidden; flex: none; }
+  .sg-song .fx { position: absolute; inset: 0; }
+  .sg-cover, .sg-rcover {
+    position: absolute; left: 12px; top: 12px; width: 56px; height: 56px; border-radius: 4px; border: 1px solid var(--c8);
+    background: repeating-linear-gradient(45deg, var(--c7) 0 1px, transparent 1px 8px), repeating-linear-gradient(-45deg, var(--c7) 0 1px, transparent 1px 8px), var(--c6);
+  }
+  .sg-song .t1, .sg-song .t2 { position: absolute; left: 80px; right: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sg-song .t1 { top: 18px; font: 700 15px/22px -apple-system, Helvetica, sans-serif; }
+  .sg-song .t2 { top: 40px; font: 13px/20px -apple-system, Helvetica, sans-serif; color: var(--c5); }
+  .sg-label { margin-top: 12px; padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--c5); }
+  .sg-row {
+    position: relative; display: flex; align-items: center; gap: 12px; height: 64px; padding: 0 12px; flex: none; width: 100%;
+    border-radius: 12px; background: var(--c2); border: 1px solid var(--c3); cursor: pointer; text-align: left; color: var(--c4); font: inherit;
+  }
+  .sg-row .sg-rcover { position: static; width: 40px; height: 40px; flex: none; }
+  .sg-row .txt { flex: 1; min-width: 0; }
+  .sg-row b, .sg-row small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sg-row b { font-size: 15px; } .sg-row small { font-size: 13px; color: var(--c5); }
+  .sg-tick { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--c3); display: flex; align-items: center; justify-content: center; font: 700 15px -apple-system, Helvetica, sans-serif; color: transparent; }
+  .sg-row[aria-pressed="true"] .sg-tick { background: var(--c12); border-color: var(--c12); color: var(--c4); }
+  .sg-row:focus-visible, .sg-paste:focus-visible, .sg-send:focus-visible { outline: 3px solid var(--c8); outline-offset: 2px; }
+  .sg-foot { flex: none; padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 16px) max(16px, env(safe-area-inset-left, 0px)); background: var(--c1); }
+  .sg-send { width: 100%; height: 52px; border: 0; border-radius: 26px; background: var(--c12); color: var(--c4); font: 700 16px -apple-system, Helvetica, sans-serif; cursor: pointer; transition: opacity 200ms; }
+  .sg-send:disabled { opacity: 0.4; cursor: default; }
+  .sg-send:active:not(:disabled) { transform: translateY(1px); }
+/* PB-SHARED-END */
+</style>
+</head>
+<body>
+
+
+<div class="head" id="head"></div>
+<div class="foot"></div>
+
+<div class="stage">
+<form class="screen login" id="login" novalidate>
+  <div class="col">
+    <p class="lede" id="lede">Sign in to your archives.</p>
+    <input class="field" id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Username" aria-label="Username">
+    <input class="field" id="pass" name="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
+    <div class="msg" id="msg" role="alert"></div>
+    <div class="flipper"><button class="main" id="main" type="submit">Sign in</button></div>
+    <button class="option" id="option" type="button">New here? <b>Sign up</b></button>
+    <div class="demo">Demo: sign in as sam / playback. Taken names: sam, maya, theo.</div>
+  </div>
+</form>
+
+<div class="screen arch" id="arch" aria-live="polite"><div class="col" id="archcol"></div></div>
+</div>
+
+<script>// PB-SHARED title bar, Suggest sheet, status pill (design/shared/pb-ui.js)
+// Shared by the Playback design demos: title bar, Suggest a song sheet, status pill.
+// Same archives as design/views/archives/demo.html.
+window.PB = (() => {
+  const local = !/claude/.test(location.hostname);
+  const LINKS = {
+    archives: local ? "../archives/demo.html" : "https://claude.ai/artifact/SdtKW1S2B1nsVGjtEhvLXq",
+  };
+  const ARCHIVES = [
+    { name: "Late night drives", friend: "Maya" },
+    { name: "Kitchen disco", friend: "Theo" },
+    { name: "", friend: "Priya" },
+    { name: "Road trip 2027", friend: "Maya" },
+    { name: "Gym, but make it sad", friend: "Jonah" },
+    { name: "Old flatmates", friend: "Kit" },
+    { name: "Sunday papers", friend: "Ines" },
+  ];
+  const SONGS = [
+    ["Glass Harbour", "Juniper Lane"], ["Copper Sky", "The Wending"], ["Night Bus Home", "Sable & Rye"],
+    ["Afterglow FM", "Pilot Lights"], ["Velvet Hours", "Ada Moss"], ["Coastline", "Wren"], ["Polaroid", "Cass Ivy"],
+  ];
+  const TRACK = /open\.spotify\.com\/(?:[a-z-]+\/)?track\/([A-Za-z0-9]+)/;
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const POP = [{ transform: "scale(1)" }, { transform: "scale(1.28)" }, { transform: "scale(0.94)" }, { transform: "scale(1)" }];
+  const pop = (el) => el.animate(POP, { duration: calm() ? 1 : 360, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+  const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const names = (list) => (list.length === 1 ? list[0] : list.length === 2 ? `${list[0]} and ${list[1]}` : `${list.length} friends`);
+
+  // Status pill above the footer.
+  const pill = h("div", "pb-status"); pill.setAttribute("role", "status");
+  document.body.appendChild(pill);
+  function status(text) {
+    pill.textContent = text;
+    pill.animate([
+      { opacity: 0, transform: "translate(-50%, 8px) scale(0.7)" },
+      { opacity: 1, transform: "translate(-50%, 0) scale(1.08)", offset: 0.15 },
+      { opacity: 1, transform: "translate(-50%, 0) scale(1)", offset: 0.25 },
+      { opacity: 1, transform: "translate(-50%, 0) scale(1)", offset: 0.85 },
+      { opacity: 0, transform: "translate(-50%, 0) scale(1)" },
+    ], { duration: 2200, easing: "ease-out" });
+  }
+
+  // Title bar: back (‹ to Archives, or ✕ to close), title over view name, Suggest.
+  function titleBar(parent, { title, sub, back = "archives", onClose, suggest = true, archive = 0 }) {
+    const bar = h("div", "tbar");
+    let left;
+    if (back === "archives") {
+      left = h("a", "tb-back", "‹");
+      left.href = LINKS.archives; if (/claude/.test(location.hostname)) { left.target = "_blank"; left.rel = "noopener"; }
+      left.setAttribute("aria-label", "Back to archives");
+    } else if (back === "close") {
+      left = h("button", "tb-back close", "✕");
+      left.type = "button"; left.setAttribute("aria-label", "Close");
+      left.addEventListener("click", () => onClose?.());
+    } else left = h("span");
+    const mid = h("div", "tb-title", title);
+    let right = h("span");
+    if (suggest) {
+      right = h("button", "tb-suggest", "➤\uFE0E"); // text style, never the emoji
+      right.type = "button"; right.setAttribute("aria-label", "Suggest a song");
+      right.addEventListener("click", () => sheet.open({ ticked: [archive] }));
+    }
+    bar.append(left, mid, right);
+    parent.appendChild(bar);
+    if (sub) parent.appendChild(h("div", "tsub", sub)); // tier 2: the view
+    return bar;
+  }
+
+  // Suggest a song: paste a Spotify link, tick archives, send.
+  const sheet = (() => {
+    const root = h("div", "sg"); root.setAttribute("role", "dialog"); root.setAttribute("aria-label", "Suggest a song");
+    const head = h("div", "sg-head");
+    const body = h("div", "sg-body");
+    const foot = h("div", "sg-foot");
+    root.append(head, body, foot);
+    let onClose = null;
+    titleBar(head, { title: "Suggest a song", back: "close", suggest: false, onClose: () => close() });
+
+    const field = h("div", "sg-field");
+    const input = h("input"); input.id = "sg-link"; input.type = "url"; input.inputMode = "url";
+    input.placeholder = "Paste a Spotify song link"; input.setAttribute("aria-label", "Spotify song link"); input.autocomplete = "off";
+    const paste = h("button", "sg-paste", "Paste"); paste.type = "button";
+    field.append(input, paste);
+    const hint = h("div", "sg-hint", "Paste a song link from Spotify.");
+    const song = h("div", "sg-song"); song.hidden = true;
+    song.innerHTML = `<div class="fx"></div><div class="sg-cover"></div><div class="t1"></div><div class="t2"></div>`;
+    const label = h("div", "sg-label", "Send to");
+    body.append(field, hint, song, label);
+    const rows = ARCHIVES.map((a, i) => {
+      const r = h("button", "sg-row"); r.type = "button"; r.setAttribute("aria-pressed", "false");
+      const txt = h("span", "txt"); txt.append(h("b", "", a.name || a.friend), h("small", "", a.name ? `with ${a.friend}` : "Unnamed archive"));
+      const tick = h("span", "sg-tick", "✓");
+      r.append(h("span", "sg-rcover"), txt, tick);
+      r.addEventListener("click", () => {
+        const on = r.getAttribute("aria-pressed") !== "true";
+        r.setAttribute("aria-pressed", String(on));
+        if (on) pop(tick);
+        update();
+      });
+      body.append(r);
+      return r;
+    });
+    const send = h("button", "sg-send", "Send"); send.type = "button"; send.disabled = true;
+    foot.append(send);
+
+    let track = null;
+    function update() {
+      const v = input.value.trim(), m = v.match(TRACK);
+      const was = track;
+      track = m ? SONGS[[...m[1]].reduce((n, c) => n + c.charCodeAt(0), 0) % SONGS.length] : null;
+      field.classList.toggle("bad", !!v && !m);
+      hint.textContent = !v ? "Paste a song link from Spotify." : !m ? "That isn't a Spotify song link." : `${track[0]} by ${track[1]}`;
+      song.hidden = !track;
+      if (track) {
+        song.querySelector(".t1").textContent = track[0];
+        song.querySelector(".t2").textContent = track[1];
+        if (!was) pop(song);
+      }
+      const friends = [...new Set(rows.filter((r) => r.getAttribute("aria-pressed") === "true").map((r) => ARCHIVES[rows.indexOf(r)].friend))];
+      send.textContent = friends.length ? `Send to ${names(friends)}` : "Send";
+      send.disabled = !track || !friends.length;
+    }
+    input.addEventListener("input", update);
+    paste.addEventListener("click", async () => {
+      try { input.value = await navigator.clipboard.readText(); update(); }
+      catch { input.focus(); hint.textContent = "Press and hold in the field to paste."; }
+    });
+    send.addEventListener("click", () => {
+      if (send.disabled) return;
+      const friends = send.textContent.replace(/^Send to /, "");
+      const t = track;
+      close();
+      setTimeout(() => status(`Sent to ${friends}: ${t[0]}`), calm() ? 0 : 300);
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && root.classList.contains("open")) close(); });
+
+    // Paint the song pill's yellow left-side fade (eased, as the stack pills).
+    const EASE = [[0, 1], [0.19, 0.738], [0.34, 0.541], [0.47, 0.382], [0.565, 0.278], [0.65, 0.194], [0.73, 0.126], [0.802, 0.075], [0.861, 0.042], [0.91, 0.021], [0.952, 0.008], [0.982, 0.002], [1, 0]];
+    const mix = (c, o) => `color-mix(in srgb, ${c} ${(o * 100).toFixed(1)}%, transparent)`;
+    // Left side: solid for the outer 33 pt, easing to clear by 110 pt (components.md, side fade).
+    song.querySelector(".fx").style.background = `linear-gradient(to right, var(--c12) 0px, ${EASE.map(([p, o]) => `${mix("var(--c12)", o)} ${(33 + p * 77).toFixed(1)}px`).join(", ")}, ${mix("var(--c12)", 0)} 100%)`;
+
+    document.body.appendChild(root);
+    function open({ ticked = [], closeTo } = {}) {
+      onClose = closeTo || null;
+      input.value = "";
+      rows.forEach((r, i) => r.setAttribute("aria-pressed", String(ticked.includes(i))));
+      update();
+      root.classList.add("open");
+      setTimeout(() => input.focus({ preventScroll: true }), calm() ? 0 : 420);
+    }
+    function close() {
+      root.classList.remove("open");
+      onClose?.();
+    }
+    return { open, close };
+  })();
+
+  return { titleBar, suggest: sheet, status, ARCHIVES };
+})();
+</script>
+<script>
+(() => {
+  const ACCOUNTS = { sam: "playback", maya: "maya1234", theo: "theo1234" };
+  const $ = (id) => document.getElementById(id);
+  const user = $("user"), pass = $("pass"), msg = $("msg"), main = $("main"), option = $("option"), lede = $("lede");
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let mode = "in", flipping = false, bar = null;
+
+  // Title bar: "Playback", tier 2 names the mode.
+  function header(title, sub, suggest) {
+    $("head").innerHTML = "";
+    document.querySelectorAll("body > .tbar, body > .tsub").forEach((e) => e.remove());
+    bar = PB.titleBar(document.body, { title, sub, back: "none", suggest, archive: 0 });
+  }
+  header("Playback", "Sign in", false);
+
+  function setMode(m) {
+    mode = m;
+    main.classList.toggle("up", m === "up");
+    main.classList.remove("bad");
+    main.textContent = m === "up" ? "Sign up" : "Sign in";
+    option.innerHTML = m === "up" ? "Have an account? <b>Sign in</b>" : "New here? <b>Sign up</b>";
+    lede.textContent = m === "up" ? "Make an account to start sharing songs." : "Sign in to your archives.";
+    pass.autocomplete = m === "up" ? "new-password" : "current-password";
+    document.querySelector(".tsub").textContent = m === "up" ? "Sign up" : "Sign in";
+    msg.textContent = "";
+  }
+
+  // The option flips the main button over; colour and label swap when it's edge-on.
+  option.addEventListener("click", async () => {
+    if (flipping) return;
+    flipping = true;
+    const half = calm() ? 1 : 160;
+    await main.animate([{ transform: "rotateX(0deg)" }, { transform: "rotateX(90deg)" }], { duration: half, easing: "ease-in" }).finished;
+    setMode(mode === "in" ? "up" : "in");
+    await main.animate([{ transform: "rotateX(-90deg)" }, { transform: "rotateX(0deg)" }], { duration: half, easing: "ease-out" }).finished;
+    flipping = false;
+  });
+
+  // Failure: the fields shake out of step and the button goes red.
+  function fail(text) {
+    msg.textContent = text;
+    main.classList.add("bad");
+    if (calm()) return;
+    user.animate([{ transform: "translateX(0)" }, { transform: "translateX(-14px)" }, { transform: "translateX(11px)" }, { transform: "translateX(-8px)" }, { transform: "translateX(5px)" }, { transform: "translateX(-2px)" }, { transform: "translateX(0)" }], { duration: 420, easing: "ease-out" });
+    pass.animate([{ transform: "translateX(0)" }, { transform: "translateX(9px)" }, { transform: "translateX(-12px)" }, { transform: "translateX(7px)" }, { transform: "translateX(-3px)" }, { transform: "translateX(0)" }], { duration: 380, delay: 40, easing: "ease-out" });
+  }
+  for (const f of [user, pass]) f.addEventListener("input", () => { main.classList.remove("bad"); msg.textContent = ""; });
+
+  // Success: slide to Archives (yours after sign in, empty after sign up).
+  function enter(name, fresh) {
+    const col = $("archcol");
+    col.innerHTML = "";
+    if (fresh) {
+      header("Archives", null, false);
+      const e = document.createElement("p");
+      e.className = "empty";
+      e.textContent = "No archives yet. Invite a friend to start your first one.";
+      $("arch").replaceChildren(e);
+    } else {
+      header("Archives", null, true);
+      for (const a of PB.ARCHIVES.slice(0, 5)) {
+        const r = document.createElement("div");
+        r.className = "sg-row";
+        r.innerHTML = `<span class="sg-rcover"></span><span class="txt"><b></b><small></small></span>`;
+        r.querySelector("b").textContent = a.name || a.friend;
+        r.querySelector("small").textContent = a.name ? `with ${a.friend}` : "Unnamed archive";
+        col.append(r);
+      }
+      const more = document.createElement("p");
+      more.className = "more";
+      more.innerHTML = `Signed in as ${name}. <a>Open the full Archives demo ›</a>`;
+      more.querySelector("a").href = !/claude/.test(location.hostname) ? "../archives/demo.html" : "https://claude.ai/artifact/SdtKW1S2B1nsVGjtEhvLXq";
+      if (/claude/.test(location.hostname)) more.querySelector("a").target = "_blank";
+      col.append(more);
+    }
+    document.activeElement?.blur();
+    document.body.classList.add("in");
+  }
+
+  $("login").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const u = user.value.trim().toLowerCase(), p = pass.value;
+    if (mode === "in") {
+      if (ACCOUNTS[u] && ACCOUNTS[u] === p) enter(u, false);
+      else fail("Wrong username or password.");
+    } else {
+      if (!u) fail("Choose a username.");
+      else if (ACCOUNTS[u]) fail("That username is taken.");
+      else if (p.length < 8) fail("Use at least 8 characters.");
+      else { ACCOUNTS[u] = p; enter(u, true); }
+    }
+  });
+})();
+</script>
+
+</body>
+</html>

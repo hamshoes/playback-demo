@@ -1,0 +1,862 @@
+<!doctype html>
+<!-- Soundcheck redesign: phone prototype of every flow in ./flows. Reference for the real app.
+     Open this file in a browser (phone-sized window or device mode). Published copy is a private Claude artifact;
+     the link is in ./README.md. Keep both in step. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Soundcheck Redesign</title>
+<meta name="theme-color" content="#000000">
+<style>
+  /* One-screen phone prototype of the soundcheck sketch: a centred stack of
+     five panels (P1, P2, N, P3, P4) between black edge fades.
+     Single deliberate theme; token IDs match design/colours.md (and the
+     Colour key page of design/design-system.drawio). Override from the URL: ?c1=%23101014 */
+  :root {
+    --c1: #f2f2f7;  /* page background */
+    --c2: #ffffff;  /* pill and tile surface */
+    --c3: #bdb7c8;  /* pill and tile outline */
+    --c4: #17141c;  /* song title text */
+    --c5: #5f5a68;  /* artist text */
+    --c6: #dcd7fa;  /* album cover fill */
+    --c7: #7b6fd6;  /* album cover hatch */
+    --c8: #5a4fb0;  /* album cover outline */
+    --c9: #000000;  /* header, footer, edge fades */
+    --c10: #ffffff; /* text on the header */
+    --c11: #ff3b30; /* upper pill fade, X button */
+    --c12: #ffcc00; /* lower pill fade, replay button */
+    --c13: #b4f0a8; /* large tile wash, + button */
+    --c14: #a9c8ff; /* blue: paused, archives, the title bar ➤ */
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+    --move: 420ms;
+    --morph: 380ms;
+    color-scheme: light;
+    background: var(--c1);
+  }
+  @property --fc { syntax: "<color>"; inherits: false; initial-value: transparent; }
+  /* --k: 0 = large tile (LC), 1 = short pill (SC). Everything in a card is sized from it. */
+  @property --k { syntax: "<number>"; inherits: true; initial-value: 1; }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    height: 100%; overflow: hidden; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; touch-action: none;
+  }
+  body {
+    margin: 0; background: var(--c1); color: var(--c4);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+
+  #stack {
+    position: fixed; left: 50%; top: 50%; width: 218px; height: 632px;
+    transform: translate(-50%, -50%) scale(var(--s, 1));
+  }
+
+  .card {
+    --k: 1;
+    position: absolute; left: 0; top: 0; width: 218px; height: calc(264px - 184px * var(--k));
+    border-radius: 12px; background: var(--c2); border: 1px solid var(--c3);
+    overflow: hidden; will-change: transform;
+    transition: transform var(--move) var(--ease), --k var(--morph) var(--ease), opacity 300ms;
+  }
+  .card.still { transition: none !important; }
+  .side, .wash { position: absolute; inset: 0; pointer-events: none; }
+  .side { opacity: var(--k); transition: --fc var(--move) linear; }
+  .wash { opacity: calc(1 - var(--k)); }
+  .cover {
+    position: absolute; left: 12px; top: 12px;
+    width: calc(194px - 138px * var(--k)); height: calc(194px - 138px * var(--k));
+    border-radius: calc(8px - 4px * var(--k));
+    border: 1px solid var(--c8);
+    background:
+      repeating-linear-gradient(45deg, var(--c7) 0 1px, transparent 1px 8px),
+      repeating-linear-gradient(-45deg, var(--c7) 0 1px, transparent 1px 8px),
+      var(--c6);
+  }
+  .title, .artist {
+    position: absolute; left: calc(12px + 68px * var(--k)); right: 12px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .title { top: calc(210px - 192px * var(--k)); height: 22px; font-size: 15px; font-weight: 700; line-height: 22px; color: var(--c4); }
+  .artist { top: calc(232px - 192px * var(--k)); height: 20px; font-size: 13px; line-height: 20px; color: var(--c5); }
+  .card { touch-action: none; }
+  .card.now, .card.top { cursor: grab; }
+  .card.falling { z-index: -1; }
+
+  .bubble {
+    position: absolute; width: 72px; height: 72px; margin: -36px 0 0 -36px; border: 0; border-radius: 50%;
+    color: var(--c4); font: 700 40px/72px -apple-system, Helvetica, sans-serif;
+    padding: 0; transform: scale(0); cursor: pointer;
+  }
+  .bubble.plus { background: var(--c13); }
+  .bubble.x { background: var(--c11); font-size: 32px; }
+  .bubble.replay { background: var(--c12); width: 64px; height: 64px; margin: -32px 0 0 -32px; font-size: 32px; line-height: 64px; }
+  .bubble:focus-visible { outline: 3px solid var(--c8); outline-offset: 3px; }
+  .bubble.settle { transition: transform 260ms var(--ease); }
+  .bubble.pop { animation: pop 360ms var(--ease); }
+  .bubble.burst { animation: burst 220ms ease-out forwards; }
+  @keyframes pop { 0% { transform: scale(1); } 45% { transform: scale(1.28); } 75% { transform: scale(0.94); } 100% { transform: scale(1); } }
+  @keyframes burst { to { transform: scale(1.5); opacity: 0; } }
+
+  /* Header, footer and edge fades (C9): solid under the safe areas, then an eased fade. */
+  .edge { position: fixed; left: 0; right: 0; pointer-events: none; z-index: 5; }
+  .edge.top { top: 0; height: calc(env(safe-area-inset-top, 0px) + 56px + 64px); }
+  .edge.bottom { bottom: 0; height: calc(env(safe-area-inset-bottom, 0px) + 40px + 64px); }
+
+  .hud {
+    position: fixed; z-index: 6; top: calc(env(safe-area-inset-top, 0px) + 10px);
+    left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px));
+    display: flex; justify-content: space-between; align-items: center; height: 36px;
+    color: var(--c10); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .hud .counts { display: flex; gap: 16px; }
+  .hud button {
+    background: none; border: 1px solid color-mix(in srgb, var(--c10) 40%, transparent); color: var(--c10);
+    border-radius: 999px; font: 600 13px -apple-system, Helvetica, sans-serif; padding: 7px 14px; cursor: pointer;
+  }
+  .hud button:focus-visible { outline: 2px solid var(--c10); outline-offset: 2px; }
+  .hint {
+    position: fixed; z-index: 6; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    text-align: center; color: var(--c10); font-size: 13px; opacity: 0.85; transition: opacity 300ms;
+  }
+
+  /* Link to the setlist: the play button. Approved covers fly into it. */
+  .play {
+    position: fixed; z-index: 6; width: 52px; height: 52px; border-radius: 50%;
+    right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 40px);
+    background: var(--c13); color: var(--c4); text-decoration: none;
+    display: flex; align-items: center; justify-content: center; font-size: 20px; padding-left: 3px;
+    transition: opacity 300ms;
+  }
+  .play.fresh { opacity: 0.4; }
+  .play:focus-visible { outline: 3px solid var(--c10); outline-offset: 3px; }
+  .cover.flying { position: fixed; z-index: 7; transform-origin: 0 0; pointer-events: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root { --move: 1ms; --morph: 1ms; }
+  }
+
+
+
+
+
+
+
+
+/* PB-SHARED-START */
+  /* ---- Shared: title bar (design/components.md#title-bar) ---- */
+  .tbar {
+    position: fixed; z-index: 8; top: calc(env(safe-area-inset-top, 0px) + 6px);
+    left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px));
+    height: 44px; display: grid; grid-template-columns: 36px 1fr 36px; gap: 12px; align-items: center; color: var(--c10);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+  .tb-back {
+    width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0 2px 2px 0; cursor: pointer;
+    background: color-mix(in srgb, var(--c10) 14%, transparent); color: var(--c10);
+    display: flex; align-items: center; justify-content: center; font: 400 26px/1 -apple-system, Helvetica, sans-serif; text-decoration: none;
+  }
+  .tb-back.close { font-size: 18px; padding: 0; }
+  .tb-title { min-width: 0; text-align: center; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Suggest: a blue send symbol in the same circle as Back, so the bar stays symmetrical. */
+  .tb-suggest {
+    width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0 0 0 2px; cursor: pointer;
+    background: color-mix(in srgb, var(--c10) 14%, transparent); color: var(--c14, #a9c8ff);
+    display: flex; align-items: center; justify-content: center; font: 400 17px/1 -apple-system, Helvetica, sans-serif;
+  }
+  /* Tier 2: the view's name, under the global tier. */
+  .tsub {
+    position: fixed; z-index: 8; top: calc(env(safe-area-inset-top, 0px) + 50px); left: 0; right: 0; height: 28px;
+    display: flex; align-items: center; justify-content: center; color: var(--c10); opacity: 0.6;
+    font: 700 13px -apple-system, Helvetica, sans-serif; letter-spacing: 0.04em; pointer-events: none;
+  }
+  .tb-back:focus-visible, .tb-suggest:focus-visible { outline: 2px solid var(--c10); outline-offset: 2px; }
+
+  /* ---- Shared: status pill ---- */
+  .pb-status {
+    position: fixed; z-index: 9; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 104px);
+    transform: translateX(-50%); max-width: calc(100% - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: var(--c12); color: var(--c4); border-radius: 999px; padding: 8px 16px;
+    font: 700 13px -apple-system, Helvetica, sans-serif; opacity: 0; pointer-events: none;
+  }
+
+  /* ---- Shared: Suggest a song sheet (design/views/suggest) ---- */
+  .sg {
+    position: fixed; inset: 0; z-index: 10; background: var(--c1); color: var(--c4);
+    display: flex; flex-direction: column; transform: translateY(100%); visibility: hidden;
+    transition: transform var(--move, 420ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)), visibility 0s linear var(--move, 420ms);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; touch-action: pan-y;
+  }
+  .sg.open { transform: none; visibility: visible; transition: transform var(--move, 420ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)); }
+  .sg-head { flex: none; height: calc(env(safe-area-inset-top, 0px) + 56px); background: var(--c9); }
+  .sg .tbar { position: absolute; }
+  .sg-body {
+    flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+    display: flex; flex-direction: column; gap: 8px; -webkit-user-select: text; user-select: text;
+  }
+  .sg-field { display: flex; align-items: center; gap: 8px; height: 48px; border-radius: 24px; background: var(--c2); border: 1px solid var(--c3); padding: 0 6px 0 18px; }
+  .sg-field.bad { border-color: var(--c11); }
+  .sg-field input { flex: 1; min-width: 0; border: 0; background: none; font: 16px -apple-system, Helvetica, sans-serif; color: var(--c4); outline: none; }
+  .sg-field input::placeholder { color: var(--c5); }
+  .sg-paste { flex: none; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--c3); background: var(--c1); color: var(--c4); font: 600 14px -apple-system, Helvetica, sans-serif; cursor: pointer; }
+  .sg-hint { min-height: 20px; padding: 0 18px; font-size: 13px; color: var(--c5); }
+  .sg-song { position: relative; height: 80px; border-radius: 12px; background: var(--c2); border: 1px solid var(--c3); overflow: hidden; flex: none; }
+  .sg-song .fx { position: absolute; inset: 0; }
+  .sg-cover, .sg-rcover {
+    position: absolute; left: 12px; top: 12px; width: 56px; height: 56px; border-radius: 4px; border: 1px solid var(--c8);
+    background: repeating-linear-gradient(45deg, var(--c7) 0 1px, transparent 1px 8px), repeating-linear-gradient(-45deg, var(--c7) 0 1px, transparent 1px 8px), var(--c6);
+  }
+  .sg-song .t1, .sg-song .t2 { position: absolute; left: 80px; right: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sg-song .t1 { top: 18px; font: 700 15px/22px -apple-system, Helvetica, sans-serif; }
+  .sg-song .t2 { top: 40px; font: 13px/20px -apple-system, Helvetica, sans-serif; color: var(--c5); }
+  .sg-label { margin-top: 12px; padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--c5); }
+  .sg-row {
+    position: relative; display: flex; align-items: center; gap: 12px; height: 64px; padding: 0 12px; flex: none; width: 100%;
+    border-radius: 12px; background: var(--c2); border: 1px solid var(--c3); cursor: pointer; text-align: left; color: var(--c4); font: inherit;
+  }
+  .sg-row .sg-rcover { position: static; width: 40px; height: 40px; flex: none; }
+  .sg-row .txt { flex: 1; min-width: 0; }
+  .sg-row b, .sg-row small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sg-row b { font-size: 15px; } .sg-row small { font-size: 13px; color: var(--c5); }
+  .sg-tick { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--c3); display: flex; align-items: center; justify-content: center; font: 700 15px -apple-system, Helvetica, sans-serif; color: transparent; }
+  .sg-row[aria-pressed="true"] .sg-tick { background: var(--c12); border-color: var(--c12); color: var(--c4); }
+  .sg-row:focus-visible, .sg-paste:focus-visible, .sg-send:focus-visible { outline: 3px solid var(--c8); outline-offset: 2px; }
+  .sg-foot { flex: none; padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 16px) max(16px, env(safe-area-inset-left, 0px)); background: var(--c1); }
+  .sg-send { width: 100%; height: 52px; border: 0; border-radius: 26px; background: var(--c12); color: var(--c4); font: 700 16px -apple-system, Helvetica, sans-serif; cursor: pointer; transition: opacity 200ms; }
+  .sg-send:disabled { opacity: 0.4; cursor: default; }
+  .sg-send:active:not(:disabled) { transform: translateY(1px); }
+/* PB-SHARED-END */
+  /* This view only: */
+  .hud { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 58px); right: auto; height: auto; gap: 12px; justify-content: flex-start; font-size: 12px; }
+  .hud .counts, .hud .status { gap: 10px; }
+  .hud button { padding: 4px 10px; font-size: 12px; }
+  .hint { left: max(16px, env(safe-area-inset-left, 0px)); right: 84px; text-align: left; }
+  /* Two-tier header: 28 pt more solid black, and the stack nudged down to match. */
+  .edge.top { height: calc(env(safe-area-inset-top, 0px) + 84px + 64px); }
+  #stack { top: calc(50% + 14px); }
+</style>
+</head>
+<body>
+
+
+<div class="hud">
+  <div class="counts"><span id="count">Setlist 0</span><span id="skips">Skipped 0</span></div>
+  <button id="reset" type="button">Reset</button>
+</div>
+<div id="stack"></div>
+<div class="edge top" id="edge-top"></div>
+<div class="edge bottom" id="edge-bottom"></div>
+<div class="hint" id="hint">Big song: right adds, up skips. Top songs: left for another chance.</div>
+
+<script>// PB-SHARED title bar, Suggest sheet, status pill (design/shared/pb-ui.js)
+// Shared by the Playback design demos: title bar, Suggest a song sheet, status pill.
+// Same archives as design/views/archives/demo.html.
+window.PB = (() => {
+  const local = !/claude/.test(location.hostname);
+  const LINKS = {
+    archives: local ? "../archives/demo.html" : "https://claude.ai/artifact/SdtKW1S2B1nsVGjtEhvLXq",
+  };
+  const ARCHIVES = [
+    { name: "Late night drives", friend: "Maya" },
+    { name: "Kitchen disco", friend: "Theo" },
+    { name: "", friend: "Priya" },
+    { name: "Road trip 2027", friend: "Maya" },
+    { name: "Gym, but make it sad", friend: "Jonah" },
+    { name: "Old flatmates", friend: "Kit" },
+    { name: "Sunday papers", friend: "Ines" },
+  ];
+  const SONGS = [
+    ["Glass Harbour", "Juniper Lane"], ["Copper Sky", "The Wending"], ["Night Bus Home", "Sable & Rye"],
+    ["Afterglow FM", "Pilot Lights"], ["Velvet Hours", "Ada Moss"], ["Coastline", "Wren"], ["Polaroid", "Cass Ivy"],
+  ];
+  const TRACK = /open\.spotify\.com\/(?:[a-z-]+\/)?track\/([A-Za-z0-9]+)/;
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const POP = [{ transform: "scale(1)" }, { transform: "scale(1.28)" }, { transform: "scale(0.94)" }, { transform: "scale(1)" }];
+  const pop = (el) => el.animate(POP, { duration: calm() ? 1 : 360, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+  const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const names = (list) => (list.length === 1 ? list[0] : list.length === 2 ? `${list[0]} and ${list[1]}` : `${list.length} friends`);
+
+  // Status pill above the footer.
+  const pill = h("div", "pb-status"); pill.setAttribute("role", "status");
+  document.body.appendChild(pill);
+  function status(text) {
+    pill.textContent = text;
+    pill.animate([
+      { opacity: 0, transform: "translate(-50%, 8px) scale(0.7)" },
+      { opacity: 1, transform: "translate(-50%, 0) scale(1.08)", offset: 0.15 },
+      { opacity: 1, transform: "translate(-50%, 0) scale(1)", offset: 0.25 },
+      { opacity: 1, transform: "translate(-50%, 0) scale(1)", offset: 0.85 },
+      { opacity: 0, transform: "translate(-50%, 0) scale(1)" },
+    ], { duration: 2200, easing: "ease-out" });
+  }
+
+  // Title bar: back (‹ to Archives, or ✕ to close), title over view name, Suggest.
+  function titleBar(parent, { title, sub, back = "archives", onClose, suggest = true, archive = 0 }) {
+    const bar = h("div", "tbar");
+    let left;
+    if (back === "archives") {
+      left = h("a", "tb-back", "‹");
+      left.href = LINKS.archives; if (/claude/.test(location.hostname)) { left.target = "_blank"; left.rel = "noopener"; }
+      left.setAttribute("aria-label", "Back to archives");
+    } else if (back === "close") {
+      left = h("button", "tb-back close", "✕");
+      left.type = "button"; left.setAttribute("aria-label", "Close");
+      left.addEventListener("click", () => onClose?.());
+    } else left = h("span");
+    const mid = h("div", "tb-title", title);
+    let right = h("span");
+    if (suggest) {
+      right = h("button", "tb-suggest", "➤\uFE0E"); // text style, never the emoji
+      right.type = "button"; right.setAttribute("aria-label", "Suggest a song");
+      right.addEventListener("click", () => sheet.open({ ticked: [archive] }));
+    }
+    bar.append(left, mid, right);
+    parent.appendChild(bar);
+    if (sub) parent.appendChild(h("div", "tsub", sub)); // tier 2: the view
+    return bar;
+  }
+
+  // Suggest a song: paste a Spotify link, tick archives, send.
+  const sheet = (() => {
+    const root = h("div", "sg"); root.setAttribute("role", "dialog"); root.setAttribute("aria-label", "Suggest a song");
+    const head = h("div", "sg-head");
+    const body = h("div", "sg-body");
+    const foot = h("div", "sg-foot");
+    root.append(head, body, foot);
+    let onClose = null;
+    titleBar(head, { title: "Suggest a song", back: "close", suggest: false, onClose: () => close() });
+
+    const field = h("div", "sg-field");
+    const input = h("input"); input.id = "sg-link"; input.type = "url"; input.inputMode = "url";
+    input.placeholder = "Paste a Spotify song link"; input.setAttribute("aria-label", "Spotify song link"); input.autocomplete = "off";
+    const paste = h("button", "sg-paste", "Paste"); paste.type = "button";
+    field.append(input, paste);
+    const hint = h("div", "sg-hint", "Paste a song link from Spotify.");
+    const song = h("div", "sg-song"); song.hidden = true;
+    song.innerHTML = `<div class="fx"></div><div class="sg-cover"></div><div class="t1"></div><div class="t2"></div>`;
+    const label = h("div", "sg-label", "Send to");
+    body.append(field, hint, song, label);
+    const rows = ARCHIVES.map((a, i) => {
+      const r = h("button", "sg-row"); r.type = "button"; r.setAttribute("aria-pressed", "false");
+      const txt = h("span", "txt"); txt.append(h("b", "", a.name || a.friend), h("small", "", a.name ? `with ${a.friend}` : "Unnamed archive"));
+      const tick = h("span", "sg-tick", "✓");
+      r.append(h("span", "sg-rcover"), txt, tick);
+      r.addEventListener("click", () => {
+        const on = r.getAttribute("aria-pressed") !== "true";
+        r.setAttribute("aria-pressed", String(on));
+        if (on) pop(tick);
+        update();
+      });
+      body.append(r);
+      return r;
+    });
+    const send = h("button", "sg-send", "Send"); send.type = "button"; send.disabled = true;
+    foot.append(send);
+
+    let track = null;
+    function update() {
+      const v = input.value.trim(), m = v.match(TRACK);
+      const was = track;
+      track = m ? SONGS[[...m[1]].reduce((n, c) => n + c.charCodeAt(0), 0) % SONGS.length] : null;
+      field.classList.toggle("bad", !!v && !m);
+      hint.textContent = !v ? "Paste a song link from Spotify." : !m ? "That isn't a Spotify song link." : `${track[0]} by ${track[1]}`;
+      song.hidden = !track;
+      if (track) {
+        song.querySelector(".t1").textContent = track[0];
+        song.querySelector(".t2").textContent = track[1];
+        if (!was) pop(song);
+      }
+      const friends = [...new Set(rows.filter((r) => r.getAttribute("aria-pressed") === "true").map((r) => ARCHIVES[rows.indexOf(r)].friend))];
+      send.textContent = friends.length ? `Send to ${names(friends)}` : "Send";
+      send.disabled = !track || !friends.length;
+    }
+    input.addEventListener("input", update);
+    paste.addEventListener("click", async () => {
+      try { input.value = await navigator.clipboard.readText(); update(); }
+      catch { input.focus(); hint.textContent = "Press and hold in the field to paste."; }
+    });
+    send.addEventListener("click", () => {
+      if (send.disabled) return;
+      const friends = send.textContent.replace(/^Send to /, "");
+      const t = track;
+      close();
+      setTimeout(() => status(`Sent to ${friends}: ${t[0]}`), calm() ? 0 : 300);
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && root.classList.contains("open")) close(); });
+
+    // Paint the song pill's yellow left-side fade (eased, as the stack pills).
+    const EASE = [[0, 1], [0.19, 0.738], [0.34, 0.541], [0.47, 0.382], [0.565, 0.278], [0.65, 0.194], [0.73, 0.126], [0.802, 0.075], [0.861, 0.042], [0.91, 0.021], [0.952, 0.008], [0.982, 0.002], [1, 0]];
+    const mix = (c, o) => `color-mix(in srgb, ${c} ${(o * 100).toFixed(1)}%, transparent)`;
+    // Left side: solid for the outer 33 pt, easing to clear by 110 pt (components.md, side fade).
+    song.querySelector(".fx").style.background = `linear-gradient(to right, var(--c12) 0px, ${EASE.map(([p, o]) => `${mix("var(--c12)", o)} ${(33 + p * 77).toFixed(1)}px`).join(", ")}, ${mix("var(--c12)", 0)} 100%)`;
+
+    document.body.appendChild(root);
+    function open({ ticked = [], closeTo } = {}) {
+      onClose = closeTo || null;
+      input.value = "";
+      rows.forEach((r, i) => r.setAttribute("aria-pressed", String(ticked.includes(i))));
+      update();
+      root.classList.add("open");
+      setTimeout(() => input.focus({ preventScroll: true }), calm() ? 0 : 420);
+    }
+    function close() {
+      root.classList.remove("open");
+      onClose?.();
+    }
+    return { open, close };
+  })();
+
+  return { titleBar, suggest: sheet, status, ARCHIVES };
+})();
+</script>
+<script>
+(() => {
+  // Theme overrides from the URL: ?c1=%23000000 …
+  try {
+    const params = new URLSearchParams(location.search);
+    for (let i = 1; i <= 13; i++) {
+      const v = params.get(`c${i}`);
+      if (v && /^#?[0-9a-f]{3,8}$/i.test(v)) document.documentElement.style.setProperty(`--c${i}`, v.startsWith("#") ? v : `#${v}`);
+    }
+  } catch {}
+
+  const SONGS = [
+    ["Paper Lanterns", "The Quiet Hours"], ["Northbound", "Ellis Ray"], ["Glass Harbour", "Juniper Lane"],
+    ["Slow Motion Summer", "Kite Club"], ["Static Hearts", "Nova Fields"], ["Low Tide", "Marlowe"],
+    ["Copper Sky", "The Wending"], ["Night Bus Home", "Sable & Rye"], ["Afterglow FM", "Pilot Lights"],
+    ["Velvet Hours", "Ada Moss"], ["Satellite Kids", "Harbour Lights"], ["Echo Park Drive", "June Avenue"],
+    ["Fever Dream", "Lowlands"], ["Neon Orchard", "Field Day"], ["Coastline", "Wren"],
+    ["Midnight Laundry", "The Spare Room"], ["Weathervane", "Holloway"], ["Polaroid", "Cass Ivy"],
+    ["Back Seat Radio", "Little Engines"], ["Sunday Static", "Moth & Lamp"],
+  ];
+
+  // Stack geometry in design units (matches the sketch: 218 wide, 12pt gaps).
+  const Y = { P1: 0, P2: 92, N: 184, P3: 460, P4: 552 };
+  const NOW_H = 264, SHRINK = 184; // large tile height, and how much it loses becoming a pill
+  // Eased opacity curve 1 → 0 (easing-gradient stops), so fades have no hard start.
+  const EASE = [[0, 1], [0.19, 0.738], [0.34, 0.541], [0.47, 0.382], [0.565, 0.278], [0.65, 0.194], [0.73, 0.126], [0.802, 0.075], [0.861, 0.042], [0.91, 0.021], [0.952, 0.008], [0.982, 0.002], [1, 0]];
+  const mix = (color, o) => `color-mix(in srgb, ${color} ${(o * 100).toFixed(1)}%, transparent)`;
+  // Gradient along `dir`: clear until `start`, eased to solid at `solid`, solid after.
+  const eased = (dir, color, start, solid, unit) => {
+    const stops = EASE.slice().reverse().map(([p, o]) => `${mix(color, o)} ${(solid - p * (solid - start)).toFixed(2)}${unit}`);
+    return `linear-gradient(${dir}, ${mix(color, 0)} 0${unit}, ${stops.join(", ")}, ${color} 100%)`;
+  };
+  // Pill side fade: 110 of 218 wide, solid for the outer 33 (15% of the pill).
+  const SIDE = { right: eased("to right", "var(--fc)", 108, 185, "px"), left: eased("to left", "var(--fc)", 108, 185, "px") };
+  const WASH = eased("to bottom right", "var(--c13)", 65, 90, "%");
+  const FADES = { P1: ["right", "--c11"], P2: ["right", "--c11"], P3: ["left", "--c12"], P4: ["left", "--c12"], OFF: ["left", "--c12"] };
+
+  const stack = document.getElementById("stack");
+  const countEl = document.getElementById("count");
+  const skipsEl = document.getElementById("skips");
+  const hint = document.getElementById("hint");
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const cssMs = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
+
+  let s = 1, view = { left: 0, right: 218, top: 0, bottom: 700 };
+  let next = 20, upcoming = [], slots = {}, cards = new Map(), approved = 0, skipped = 0, busy = false;
+  const nextSong = () => (upcoming.length ? upcoming.shift() : next++);
+  // open: null, "right" (approve, + showing), "up" (skip, X showing) or "left" (a top pill, replay showing).
+  let open = null, drag = null, leftSlot = null;
+
+  function measure() {
+    const w = innerWidth, h = innerHeight;
+    s = Math.min((w * 0.6) / 218, (h * 0.76) / 632, 1.6);
+    document.documentElement.style.setProperty("--s", s);
+    view = { left: 109 - w / 2 / s, right: 109 + w / 2 / s, top: 316 - h / 2 / s, bottom: 316 + h / 2 / s };
+    document.getElementById("edge-top").style.background = eased("to top", "var(--c9)", 0, 64 / 148 * 100, "%");
+    document.getElementById("edge-bottom").style.background = eased("to bottom", "var(--c9)", 0, 64 / 104 * 100, "%");
+  }
+  const offY = () => view.bottom + 16;
+  const maxDx = () => Math.max(24, view.right - 16 / s - 218);
+
+  // ---- Bubbles: + (approve) and X (skip) ----
+  function bubble(cls, label, text) {
+    const b = document.createElement("button");
+    b.className = `bubble ${cls}`; b.type = "button"; b.textContent = text;
+    b.setAttribute("aria-label", label);
+    b.dataset.base = b.className;
+    b.addEventListener("animationend", () => b.classList.remove("pop"));
+    stack.appendChild(b);
+    return b;
+  }
+  const plus = bubble("plus", "Add to the setlist", "+");
+  const xBtn = bubble("x", "Skip this song", "✕");
+  const replayBtn = bubble("replay", "Give this song another chance", "↻");
+  function placeBubbles() {
+    plus.style.left = `${(view.left + 16 / s + maxDx()) / 2}px`;
+    plus.style.top = `${Y.N + NOW_H / 2}px`;
+    xBtn.style.left = "109px";
+    xBtn.style.top = `${(Y.N + NOW_H - SHRINK + Y.N + NOW_H) / 2}px`;
+  }
+  // Grow with progress p (0..1); pop and snap back the first time it reaches 1.
+  function grow(b, p, animate) {
+    if (!b.classList.contains("pop")) {
+      b.classList.toggle("settle", !!animate);
+      b.style.transform = `scale(${p})`;
+    }
+    if (p >= 1 && !b.popped) {
+      b.popped = true;
+      b.classList.remove("settle"); b.style.transform = "scale(1)";
+      b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
+    }
+    if (p < 0.9) b.popped = false;
+  }
+  function hideBubble(b) { b.className = b.dataset.base; b.style.transform = "scale(0)"; b.popped = false; }
+  async function burst(b) {
+    b.classList.remove("pop", "settle"); void b.offsetWidth; b.classList.add("burst");
+    await wait(220);
+    hideBubble(b);
+  }
+
+  // ---- Cards ----
+  function makeCard(i) {
+    const [title, artist] = SONGS[i % SONGS.length];
+    const el = document.createElement("div");
+    el.className = "card still";
+    el.innerHTML = `<div class="side"></div><div class="wash"></div><div class="cover"></div><div class="title"></div><div class="artist"></div>`;
+    el.querySelector(".title").textContent = title;
+    el.querySelector(".artist").textContent = artist;
+    el.querySelector(".wash").style.background = WASH;
+    stack.insertBefore(el, plus);
+    bindCard(el);
+    return el;
+  }
+  function setFade(el, fade, instant) {
+    const side = el.querySelector(".side");
+    if (instant) side.style.transition = "none";
+    side.style.background = SIDE[fade[0]];
+    side.style.setProperty("--fc", `var(${fade[1]})`);
+    if (instant) { void side.offsetWidth; side.style.transition = ""; }
+  }
+  // Place a card at y (design units). Short pills take a side fade; large tiles show the wash.
+  function place(el, { x = 0, y, large = false, fade }) {
+    el.style.transition = "";
+    el.style.transform = `translate(${x}px, ${y}px)`;
+    el.style.setProperty("--k", large ? 0 : 1);
+    if (fade) setFade(el, fade);
+  }
+  const settle = (el) => { void el.offsetWidth; el.classList.remove("still"); };
+
+  function layoutAll() {
+    for (const [slot, id] of Object.entries(slots)) {
+      const el = cards.get(id);
+      if (!el) continue;
+      if (slot === "N") place(el, { y: Y.N, large: true, fade: ["left", "--c13"] });
+      else place(el, { y: slot === "OFF" ? offY() : Y[slot], fade: FADES[slot] });
+    }
+  }
+  const nowEl = () => cards.get(slots.N);
+
+  // ---- Gestures on the now-playing tile ----
+  // Right: the tile follows the finger to the padded edge and the + grows (Approve step 2).
+  function setDx(dx, animate) {
+    const el = nowEl();
+    el.style.transition = animate ? "" : "none";
+    el.style.transform = `translate(${dx}px, ${Y.N}px)`;
+    grow(plus, Math.max(0, Math.min(1, dx / maxDx())), animate);
+  }
+  // Up: the tile shrinks into a top-aligned pill with a red fade and the X grows (Reject step 2).
+  function setK(k, animate) {
+    const el = nowEl();
+    el.style.transition = animate ? "" : "none";
+    el.style.setProperty("--k", k);
+    grow(xBtn, k, animate);
+  }
+
+  const slotOf = (el) => Object.entries(slots).find(([, id]) => id != null && cards.get(id) === el)?.[0];
+  const minX = () => Math.min(-24, view.left + 16 / s); // pill pushed to the left padded edge
+
+  // Left (top pills): the pill follows the finger to the padded edge and the replay button grows (Another chance step 2).
+  function setLeft(slot, x, animate) {
+    const el = cards.get(slots[slot]);
+    el.style.transition = animate ? "" : "none";
+    el.style.transform = `translate(${x}px, ${Y[slot]}px)`;
+    const p = Math.max(0, Math.min(1, x / minX()));
+    grow(replayBtn, p, animate);
+    // The red fade blends into the replay yellow (C12) as the pill is swiped.
+    const side = el.querySelector(".side");
+    side.style.transition = animate ? "" : "none";
+    side.style.setProperty("--fc", `color-mix(in srgb, var(--c12) ${(p * 100).toFixed(1)}%, var(--c11))`);
+  }
+  function placeReplay(slot) {
+    replayBtn.style.left = `${(minX() + 218 + view.right - 16 / s) / 2}px`;
+    replayBtn.style.top = `${Y[slot] + 40}px`;
+  }
+
+  function bindCard(el) {
+    el.addEventListener("pointerdown", (e) => {
+      if (busy) return;
+      const slot = slotOf(el);
+      if (slot === "N") {
+        if (open === "left") close();
+        drag = { slot, x0: e.clientX, y0: e.clientY, axis: open === "right" ? "x" : open === "up" ? "y" : null, moved: false };
+      } else if (slot === "P1" || slot === "P2") {
+        if (open && !(open === "left" && leftSlot === slot)) close();
+        if (open !== "left") placeReplay(slot);
+        drag = { slot, x0: e.clientX, y0: e.clientY, axis: "x", moved: false };
+      } else return;
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      if (Math.hypot(dx, dy) > 8) drag.moved = true;
+      // Change of mind: a swipe the opposite way while the button is showing.
+      if (open && drag.slot === (open === "left" ? leftSlot : "N")) {
+        const back = open === "right" ? -dx : open === "up" ? dy : dx;
+        if (back > 12) { drag = null; changeOfMind(); return; }
+      }
+      if (drag.slot !== "N") {
+        if (!drag.moved) return;
+        const raw = (open === "left" ? minX() : 0) + dx / s, min = minX();
+        setLeft(drag.slot, raw < min ? min + (raw - min) * 0.15 : raw > 0 ? raw * 0.2 : raw, false);
+        return;
+      }
+      if (!drag.axis) {
+        if (!drag.moved) return;
+        drag.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+        if (drag.axis === "y") setFade(el, ["right", "--c11"], true);
+      }
+      if (drag.axis === "x") {
+        const raw = (open === "right" ? maxDx() : 0) + dx / s, max = maxDx();
+        // 1:1 up to the padded edge, then resists. Left is resisted too (nothing there).
+        setDx(raw > max ? max + (raw - max) * 0.15 : raw < 0 ? raw * 0.2 : raw, false);
+      } else {
+        const k = (open === "up" ? 1 : 0) - dy / s / SHRINK;
+        setK(Math.max(0, Math.min(1, k)), false);
+      }
+    });
+    const end = (e) => {
+      if (!drag) return;
+      const { slot, axis, moved } = drag;
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      drag = null;
+      if (!moved || !axis) { close(); return; }
+      if (slot !== "N") {
+        const raw = (open === "left" ? minX() : 0) + dx / s;
+        open = raw < minX() * 0.5 ? "left" : null;
+        leftSlot = slot;
+        setLeft(slot, open ? minX() : 0, true);
+      } else if (axis === "x") {
+        const raw = (open === "right" ? maxDx() : 0) + dx / s;
+        open = raw > maxDx() * 0.5 ? "right" : null;
+        setDx(open ? maxDx() : 0, true);
+      } else {
+        const k = (open === "up" ? 1 : 0) - dy / s / SHRINK;
+        open = k > 0.5 ? "up" : null;
+        setK(open ? 1 : 0, true); // an incomplete swipe bounces back to LC
+      }
+      if (open) hint.style.opacity = "0";
+    };
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+  }
+  // Back to step 1. The button shrinks out at the same pace as the pills slide or grow back.
+  function close() {
+    const was = open;
+    if (!was) return 0;
+    const b = was === "right" ? plus : was === "up" ? xBtn : replayBtn;
+    const dur = was === "up" ? cssMs("--morph") : cssMs("--move");
+    b.classList.remove("pop");
+    b.style.transition = `transform ${dur}ms var(--ease)`;
+    if (was === "right") setDx(0, true);
+    if (was === "up") setK(0, true);
+    if (was === "left" && slots[leftSlot] != null) setLeft(leftSlot, 0, true);
+    open = null;
+    setTimeout(() => { b.style.transition = ""; b.classList.remove("settle"); }, dur);
+    return dur;
+  }
+
+  // ---- Branch from step 2: the button shrinks out as the pills go back to step 1 ----
+  async function changeOfMind() {
+    if (busy || !open) return;
+    busy = true;
+    // Fades animate back with it: the wash returns as --k goes to 0, and a top pill goes from yellow back to red.
+    await wait(close());
+    busy = false;
+  }
+
+  // ---- Another chance (step 3): push back, (knock), fall behind the stack, land in the list ----
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const pos = (el) => {
+    const m = el.style.transform.match(/translate\(([-\d.]+)px,\s*([-\d.]+)px/);
+    return m ? [Number(m[1]), Number(m[2])] : [0, 0];
+  };
+  // kick: knocked by the song above (sideways spin) rather than sinking back on its own.
+  function fall(el, kick) {
+    el.classList.add("falling");
+    el.style.transition = "none";
+    const [x, y] = pos(el), end = offY();
+    const gravity = "cubic-bezier(0.55, 0, 1, 0.45)";
+    const frames = [
+      { transform: `translate(${x}px, ${y}px)`, filter: "none", opacity: 1, easing: "ease-out" },
+      kick
+        ? { transform: `translate(${x + 26}px, ${y + 12}px) rotate(12deg) scale(0.92)`, filter: "blur(0.5px) brightness(0.95)", opacity: 0.9, offset: 0.2, easing: gravity }
+        : { transform: `translate(${x}px, ${y + 4}px) scale(0.9)`, filter: "blur(1.5px) brightness(0.92)", opacity: 0.8, offset: 0.24, easing: gravity },
+      { transform: `translate(${x + (kick ? 64 : -18)}px, ${end}px) rotate(${kick ? 26 : -6}deg) scale(0.84)`, filter: "blur(2px) brightness(0.9)", opacity: 0.5 },
+    ];
+    return el.animate(frames, { duration: calm() ? 1 : 880, fill: "forwards" }).finished;
+  }
+  // "+1": the song has joined the back of the list (the shared status pill).
+  const pulseQueued = (title) => PB.status(`+1 back in the list: ${title}`);
+
+  replayBtn.addEventListener("click", async () => {
+    if (busy || open !== "left") return;
+    busy = true; open = null;
+    const slot = leftSlot, id = slots[slot], el = cards.get(id);
+    const title = el.querySelector(".title").textContent;
+    burst(replayBtn);
+    const knock = slot === "P2" && slots.P1 != null;
+    if (knock) {
+      // SA drops into P2 with a small overshoot; SB is knocked at the moment of contact.
+      const a = cards.get(slots.P1);
+      a.style.transition = "none";
+      a.style.transform = `translate(0px, ${Y.P2}px)`;
+      a.animate([
+        { transform: `translate(0px, ${Y.P1}px)`, easing: "cubic-bezier(0.5, 0, 1, 0.6)" },
+        { transform: `translate(0px, ${Y.P2 + 10}px)`, offset: 0.55, easing: "ease-out" },
+        { transform: `translate(0px, ${Y.P2 - 3}px)`, offset: 0.8, easing: "ease-in-out" },
+        { transform: `translate(0px, ${Y.P2}px)` },
+      ], { duration: calm() ? 1 : 360 });
+      await wait(calm() ? 0 : 190);
+    }
+    const falling = fall(el, knock);
+    upcoming.push(id); // back of the song list
+    if (slot === "P2") { slots.P2 = slots.P1; slots.P1 = null; } else slots.P1 = null;
+    await wait(calm() ? 0 : 620);
+    pulseQueued(title);
+    await falling;
+    el.remove(); cards.delete(id);
+    busy = false;
+  });
+
+  // ---- Shared ending: Approve/Reject steps 4 and 5 ----
+  async function queueUp(p1, p2) {
+    const move = cssMs("--move"), morph = cssMs("--morph");
+    // SD flies to the top of N, its fade turning yellow to green; then SE and SF move up together.
+    const d = cards.get(slots.P3), e = cards.get(slots.P4), f = cards.get(slots.OFF);
+    place(d, { y: Y.N, fade: ["left", "--c13"] });
+    await wait(move);
+    const g = nextSong();
+    const gEl = makeCard(g);
+    cards.set(g, gEl);
+    place(gEl, { y: offY(), fade: FADES.OFF });
+    settle(gEl);
+    place(e, { y: Y.P3, fade: FADES.P3 });
+    place(f, { y: Y.P4, fade: FADES.P4 });
+    await wait(move);
+    // SD grows into LD, then back to Idle with the new values.
+    place(d, { y: Y.N, large: true });
+    await wait(morph);
+    slots = { P1: p1, P2: p2, N: slots.P3, P3: slots.P4, P4: slots.OFF, OFF: g };
+  }
+
+  // ---- Link to the setlist: the play button (dimmed until the first song is added) ----
+  const play = document.createElement("a");
+  play.className = "play fresh"; play.textContent = "▶";
+  play.setAttribute("aria-label", "Open the setlist");
+  play.href = !/claude/.test(location.hostname) ? "../setlist/demo.html" : "https://claude.ai/artifact/27C2dTSM175inoW6K3Y6wc";
+  if (/claude/.test(location.hostname)) { play.target = "_blank"; play.rel = "noopener"; }
+  play.addEventListener("click", (e) => { if (play.classList.contains("fresh")) e.preventDefault(); });
+  document.body.appendChild(play);
+  // The approved song's cover lifts off and flies in an arc into the play button, which pops as it lands.
+  async function flyCover(tile) {
+    const cover = tile.querySelector(".cover");
+    const r = cover.getBoundingClientRect(), p = play.getBoundingClientRect();
+    const ghost = cover.cloneNode(false);
+    ghost.className = "cover flying";
+    Object.assign(ghost.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, borderRadius: `${8 * s}px` });
+    document.body.appendChild(ghost);
+    cover.style.visibility = "hidden";
+    const k = 24 / r.width;
+    const tx = p.left + p.width / 2 - r.left - (r.width * k) / 2, ty = p.top + p.height / 2 - r.top - (r.height * k) / 2;
+    const dur = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 520;
+    await ghost.animate([
+      { transform: "translate(0px, 0px) scale(1)", borderRadius: `${8 * s}px` },
+      { transform: `translate(${tx * 0.85}px, ${ty * 0.3}px) scale(${(1 + k) / 2})`, offset: 0.5 },
+      { transform: `translate(${tx}px, ${ty}px) scale(${k})`, borderRadius: "50%", opacity: 0.9 },
+    ], { duration: dur, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" }).finished;
+    ghost.remove();
+    play.classList.remove("fresh");
+    play.animate([{ transform: "scale(1)" }, { transform: "scale(1.28)" }, { transform: "scale(0.94)" }, { transform: "scale(1)" }], { duration: dur === 1 ? 1 : 360, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+  }
+
+  // ---- Approve (steps 3–5) ----
+  plus.addEventListener("click", async () => {
+    if (busy || open !== "right") return;
+    busy = true; open = null;
+    // The + pops like a bubble; LC's cover flies into the play button and the rest of the tile fades. N keeps its space.
+    const gone = nowEl();
+    burst(plus);
+    gone.style.transition = "opacity 300ms";
+    gone.style.opacity = "0";
+    await flyCover(gone);
+    approved++; countEl.textContent = `Setlist ${approved}`;
+    gone.remove(); cards.delete(slots.N);
+    await queueUp(slots.P1, slots.P2);
+    busy = false;
+  });
+
+  // ---- Reject (steps 3–5) ----
+  xBtn.addEventListener("click", async () => {
+    if (busy || open !== "up") return;
+    busy = true; open = null;
+    const move = cssMs("--move");
+    // SA flies off the top; SB and SC move up together. N keeps its space.
+    const a = cards.get(slots.P1), b = cards.get(slots.P2), c = nowEl();
+    burst(xBtn);
+    if (a) {
+      a.style.transition = "transform 320ms cubic-bezier(0.4, 0, 1, 1), opacity 320ms";
+      a.style.transform = `translate(0px, ${view.top - 120}px)`;
+    }
+    if (b) place(b, { y: Y.P1, fade: FADES.P1 });
+    place(c, { y: Y.P2, fade: FADES.P2 });
+    skipped++; skipsEl.textContent = `Skipped ${skipped}`;
+    await wait(move);
+    if (a) { a.remove(); cards.delete(slots.P1); }
+    await queueUp(slots.P2, slots.N);
+    busy = false;
+  });
+
+  function reset() {
+    for (const el of stack.querySelectorAll(".card")) el.remove();
+    next = 20; upcoming = SONGS.slice(6).map((_, i) => i + 6); leftSlot = null; approved = 0; skipped = 0; busy = false; open = null; drag = null;
+    cards = new Map();
+    slots = { P1: 0, P2: 1, N: 2, P3: 3, P4: 4, OFF: 5 };
+    for (const id of Object.values(slots)) cards.set(id, makeCard(id));
+    countEl.textContent = "Setlist 0"; skipsEl.textContent = "Skipped 0";
+    play.classList.add("fresh");
+    hideBubble(plus); hideBubble(xBtn); hideBubble(replayBtn);
+    hint.style.opacity = "0.85";
+    measure(); layoutAll(); placeBubbles();
+    for (const el of cards.values()) settle(el);
+  }
+
+  // Tap anywhere else to close an open swipe.
+  document.addEventListener("pointerdown", (e) => {
+    if (!open || busy || e.target.closest?.(".bubble")) return;
+    const card = e.target.closest?.(".card");
+    if (card && (card === nowEl() || (open === "left" && card === cards.get(slots[leftSlot])))) return;
+    close();
+  });
+  document.getElementById("reset").addEventListener("click", reset);
+  addEventListener("resize", () => {
+    if (busy) return;
+    for (const el of cards.values()) el.classList.add("still");
+    measure(); layoutAll(); placeBubbles();
+    if (open === "right") setDx(maxDx(), false);
+    if (open === "up") setK(1, false);
+    if (open === "left") { placeReplay(leftSlot); setLeft(leftSlot, minX(), false); }
+    for (const el of cards.values()) settle(el);
+  });
+
+  reset();
+  PB.titleBar(document.body, { title: "Late night drives", sub: "Soundcheck", archive: 0 });
+})();
+</script>
+
+</body>
+</html>

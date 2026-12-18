@@ -1,0 +1,465 @@
+<!doctype html>
+<!-- Archives redesign: phone prototype of the flows in ./flows. Reference for the real app.
+     Open this file in a browser (phone-sized window or device mode). Published copy is a private Claude artifact;
+     the link is in ./README.md. Keep both in step. The PB-SHARED blocks (title bar, Suggest sheet, status pill)
+     are copied from ../suggest/demo.html; change all the demos together. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Archives Redesign</title>
+<meta name="theme-color" content="#000000">
+<style>
+  /* One-screen phone prototype of the archives sketch: the global title bar over a scrolling list
+     of full-width archive pills (R). Each pill: name over friend, [n] → soundcheck, ▶ → setlist,
+     and a C14 fade whose width shows the setlist's size against the biggest one (up to 50%).
+     Token IDs match design/colours.md. Override from the URL: ?c1=%23101014 */
+  :root {
+    --c1: #f2f2f7;  /* page background */
+    --c2: #ffffff;  /* surface */
+    --c3: #bdb7c8;  /* outline */
+    --c4: #17141c;  /* primary text */
+    --c5: #5f5a68;  /* secondary text */
+    --c6: #dcd7fa;  /* media fill */
+    --c7: #7b6fd6;  /* media hatch */
+    --c8: #5a4fb0;  /* media outline */
+    --c9: #000000;  /* chrome: header, footer, edge fades */
+    --c10: #ffffff; /* text on chrome */
+    --c11: #ff3b30; /* red */
+    --c12: #ffcc00; /* yellow: waiting */
+    --c13: #b4f0a8; /* green: play */
+    --c14: #a9c8ff; /* blue: setlist size fade */
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+    --move: 420ms;
+    --morph: 380ms;
+    --top: calc(env(safe-area-inset-top, 0px) + 56px);
+    --bottom: calc(env(safe-area-inset-bottom, 0px) + 40px);
+    color-scheme: light;
+    background: var(--c1);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  body {
+    margin: 0; background: var(--c1); color: var(--c4);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    -webkit-user-select: none; user-select: none;
+  }
+
+  #list {
+    position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    padding: calc(var(--top) + 40px) max(16px, env(safe-area-inset-right, 0px)) calc(var(--bottom) + 64px) max(16px, env(safe-area-inset-left, 0px));
+    display: flex; flex-direction: column; gap: 12px;
+  }
+
+  /* Archive pill (R): 80 tall, everything on one row. */
+  .pill {
+    position: relative; flex: none; height: 80px; border-radius: 12px;
+    background: var(--c2); border: 1px solid var(--c3); overflow: hidden;
+  }
+  /* Setlist-size fade (C14) on the right, behind everything. Width = 50% × this setlist ÷ the biggest
+     setlist; clear at its inner edge, eased to solid over its outer 30%. */
+  .side {
+    position: absolute; top: 0; bottom: 0; right: 0; width: calc(50% * var(--f, 0)); pointer-events: none;
+    transition: width var(--move) var(--ease);
+  }
+  .name, .friend {
+    position: absolute; left: 15px; right: 119px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .name { top: 16px; height: 22px; font-size: 17px; font-weight: 700; line-height: 22px; }
+  .friend { top: 38px; height: 20px; font-size: 13px; line-height: 20px; color: var(--c5); }
+  .row {
+    position: absolute; right: 11px; top: 17px; height: 44px;
+    display: grid; grid-template-columns: repeat(2, 44px); gap: 8px;
+  }
+  .row a {
+    width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+    color: var(--c4); text-decoration: none; transition: opacity 200ms, transform 120ms;
+  }
+  .row a:active { transform: translateY(1px); }
+  .row a:focus-visible { outline: 2px solid var(--c8); outline-offset: 2px; }
+  .review { background: var(--c12); font: 700 17px/1 -apple-system, Helvetica, sans-serif; font-variant-numeric: tabular-nums; }
+  .review.gone { transform: scale(0); pointer-events: none; transition: transform 200ms var(--ease); }
+  .review.grow { transition: transform 200ms var(--ease); }
+  /* Play: just the symbol, in C13. */
+  .play { color: var(--c13) !important; }
+  .play svg { display: block; filter: drop-shadow(0 0 0.5px var(--c4)); }
+  .play[aria-disabled="true"] { opacity: 0.4; pointer-events: none; }
+
+  .pop { animation: pop 360ms var(--ease); }
+  @keyframes pop { 0% { transform: scale(1); } 45% { transform: scale(1.28); } 75% { transform: scale(0.94); } 100% { transform: scale(1); } }
+
+  /* Header, footer and edge fades (C9): solid under the safe areas, then an eased fade. */
+  .edge { position: fixed; left: 0; right: 0; pointer-events: none; z-index: 5; }
+  .edge.top { top: 0; height: calc(var(--top) + 64px); }
+  .edge.bottom { bottom: 0; height: calc(var(--bottom) + 64px); }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root { --move: 1ms; --morph: 1ms; }
+    .pop { animation-duration: 1ms; }
+  }
+
+/* PB-SHARED-START */
+  /* ---- Shared: title bar (design/components.md#title-bar) ---- */
+  .tbar {
+    position: fixed; z-index: 8; top: calc(env(safe-area-inset-top, 0px) + 6px);
+    left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px));
+    height: 44px; display: grid; grid-template-columns: 36px 1fr 36px; gap: 12px; align-items: center; color: var(--c10);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+  .tb-back {
+    width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0 2px 2px 0; cursor: pointer;
+    background: color-mix(in srgb, var(--c10) 14%, transparent); color: var(--c10);
+    display: flex; align-items: center; justify-content: center; font: 400 26px/1 -apple-system, Helvetica, sans-serif; text-decoration: none;
+  }
+  .tb-back.close { font-size: 18px; padding: 0; }
+  .tb-title { min-width: 0; text-align: center; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Suggest: a blue send symbol in the same circle as Back, so the bar stays symmetrical. */
+  .tb-suggest {
+    width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0 0 0 2px; cursor: pointer;
+    background: color-mix(in srgb, var(--c10) 14%, transparent); color: var(--c14, #a9c8ff);
+    display: flex; align-items: center; justify-content: center; font: 400 17px/1 -apple-system, Helvetica, sans-serif;
+  }
+  /* Tier 2: the view's name, under the global tier. */
+  .tsub {
+    position: fixed; z-index: 8; top: calc(env(safe-area-inset-top, 0px) + 50px); left: 0; right: 0; height: 28px;
+    display: flex; align-items: center; justify-content: center; color: var(--c10); opacity: 0.6;
+    font: 700 13px -apple-system, Helvetica, sans-serif; letter-spacing: 0.04em; pointer-events: none;
+  }
+  .tb-back:focus-visible, .tb-suggest:focus-visible { outline: 2px solid var(--c10); outline-offset: 2px; }
+
+  /* ---- Shared: status pill ---- */
+  .pb-status {
+    position: fixed; z-index: 9; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 104px);
+    transform: translateX(-50%); max-width: calc(100% - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: var(--c12); color: var(--c4); border-radius: 999px; padding: 8px 16px;
+    font: 700 13px -apple-system, Helvetica, sans-serif; opacity: 0; pointer-events: none;
+  }
+
+  /* ---- Shared: Suggest a song sheet (design/views/suggest) ---- */
+  .sg {
+    position: fixed; inset: 0; z-index: 10; background: var(--c1); color: var(--c4);
+    display: flex; flex-direction: column; transform: translateY(100%); visibility: hidden;
+    transition: transform var(--move, 420ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)), visibility 0s linear var(--move, 420ms);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; touch-action: pan-y;
+  }
+  .sg.open { transform: none; visibility: visible; transition: transform var(--move, 420ms) var(--ease, cubic-bezier(0.2, 0, 0, 1)); }
+  .sg-head { flex: none; height: calc(env(safe-area-inset-top, 0px) + 56px); background: var(--c9); }
+  .sg .tbar { position: absolute; }
+  .sg-body {
+    flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+    display: flex; flex-direction: column; gap: 8px; -webkit-user-select: text; user-select: text;
+  }
+  .sg-field { display: flex; align-items: center; gap: 8px; height: 48px; border-radius: 24px; background: var(--c2); border: 1px solid var(--c3); padding: 0 6px 0 18px; }
+  .sg-field.bad { border-color: var(--c11); }
+  .sg-field input { flex: 1; min-width: 0; border: 0; background: none; font: 16px -apple-system, Helvetica, sans-serif; color: var(--c4); outline: none; }
+  .sg-field input::placeholder { color: var(--c5); }
+  .sg-paste { flex: none; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--c3); background: var(--c1); color: var(--c4); font: 600 14px -apple-system, Helvetica, sans-serif; cursor: pointer; }
+  .sg-hint { min-height: 20px; padding: 0 18px; font-size: 13px; color: var(--c5); }
+  .sg-song { position: relative; height: 80px; border-radius: 12px; background: var(--c2); border: 1px solid var(--c3); overflow: hidden; flex: none; }
+  .sg-song .fx { position: absolute; inset: 0; }
+  .sg-cover, .sg-rcover {
+    position: absolute; left: 12px; top: 12px; width: 56px; height: 56px; border-radius: 4px; border: 1px solid var(--c8);
+    background: repeating-linear-gradient(45deg, var(--c7) 0 1px, transparent 1px 8px), repeating-linear-gradient(-45deg, var(--c7) 0 1px, transparent 1px 8px), var(--c6);
+  }
+  .sg-song .t1, .sg-song .t2 { position: absolute; left: 80px; right: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sg-song .t1 { top: 18px; font: 700 15px/22px -apple-system, Helvetica, sans-serif; }
+  .sg-song .t2 { top: 40px; font: 13px/20px -apple-system, Helvetica, sans-serif; color: var(--c5); }
+  .sg-label { margin-top: 12px; padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--c5); }
+  .sg-row {
+    position: relative; display: flex; align-items: center; gap: 12px; height: 64px; padding: 0 12px; flex: none; width: 100%;
+    border-radius: 12px; background: var(--c2); border: 1px solid var(--c3); cursor: pointer; text-align: left; color: var(--c4); font: inherit;
+  }
+  .sg-row .sg-rcover { position: static; width: 40px; height: 40px; flex: none; }
+  .sg-row .txt { flex: 1; min-width: 0; }
+  .sg-row b, .sg-row small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sg-row b { font-size: 15px; } .sg-row small { font-size: 13px; color: var(--c5); }
+  .sg-tick { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--c3); display: flex; align-items: center; justify-content: center; font: 700 15px -apple-system, Helvetica, sans-serif; color: transparent; }
+  .sg-row[aria-pressed="true"] .sg-tick { background: var(--c12); border-color: var(--c12); color: var(--c4); }
+  .sg-row:focus-visible, .sg-paste:focus-visible, .sg-send:focus-visible { outline: 3px solid var(--c8); outline-offset: 2px; }
+  .sg-foot { flex: none; padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 16px) max(16px, env(safe-area-inset-left, 0px)); background: var(--c1); }
+  .sg-send { width: 100%; height: 52px; border: 0; border-radius: 26px; background: var(--c12); color: var(--c4); font: 700 16px -apple-system, Helvetica, sans-serif; cursor: pointer; transition: opacity 200ms; }
+  .sg-send:disabled { opacity: 0.4; cursor: default; }
+  .sg-send:active:not(:disabled) { transform: translateY(1px); }
+/* PB-SHARED-END */
+</style>
+</head>
+<body>
+<div id="list" aria-label="Archives"></div>
+<div class="edge top" id="edge-top"></div>
+<div class="edge bottom" id="edge-bottom"></div>
+
+<script>// PB-SHARED title bar, Suggest sheet, status pill (design/shared/pb-ui.js)
+// Shared by the Playback design demos: title bar, Suggest a song sheet, status pill.
+// Same archives as design/views/archives/demo.html.
+window.PB = (() => {
+  const local = !/claude/.test(location.hostname);
+  const LINKS = {
+    archives: local ? "../archives/demo.html" : "https://claude.ai/artifact/SdtKW1S2B1nsVGjtEhvLXq",
+  };
+  const ARCHIVES = [
+    { name: "Late night drives", friend: "Maya" },
+    { name: "Kitchen disco", friend: "Theo" },
+    { name: "", friend: "Priya" },
+    { name: "Road trip 2027", friend: "Maya" },
+    { name: "Gym, but make it sad", friend: "Jonah" },
+    { name: "Old flatmates", friend: "Kit" },
+    { name: "Sunday papers", friend: "Ines" },
+  ];
+  const SONGS = [
+    ["Glass Harbour", "Juniper Lane"], ["Copper Sky", "The Wending"], ["Night Bus Home", "Sable & Rye"],
+    ["Afterglow FM", "Pilot Lights"], ["Velvet Hours", "Ada Moss"], ["Coastline", "Wren"], ["Polaroid", "Cass Ivy"],
+  ];
+  const TRACK = /open\.spotify\.com\/(?:[a-z-]+\/)?track\/([A-Za-z0-9]+)/;
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const POP = [{ transform: "scale(1)" }, { transform: "scale(1.28)" }, { transform: "scale(0.94)" }, { transform: "scale(1)" }];
+  const pop = (el) => el.animate(POP, { duration: calm() ? 1 : 360, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+  const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const names = (list) => (list.length === 1 ? list[0] : list.length === 2 ? `${list[0]} and ${list[1]}` : `${list.length} friends`);
+
+  // Status pill above the footer.
+  const pill = h("div", "pb-status"); pill.setAttribute("role", "status");
+  document.body.appendChild(pill);
+  function status(text) {
+    pill.textContent = text;
+    pill.animate([
+      { opacity: 0, transform: "translate(-50%, 8px) scale(0.7)" },
+      { opacity: 1, transform: "translate(-50%, 0) scale(1.08)", offset: 0.15 },
+      { opacity: 1, transform: "translate(-50%, 0) scale(1)", offset: 0.25 },
+      { opacity: 1, transform: "translate(-50%, 0) scale(1)", offset: 0.85 },
+      { opacity: 0, transform: "translate(-50%, 0) scale(1)" },
+    ], { duration: 2200, easing: "ease-out" });
+  }
+
+  // Title bar: back (‹ to Archives, or ✕ to close), title over view name, Suggest.
+  function titleBar(parent, { title, sub, back = "archives", onClose, suggest = true, archive = 0 }) {
+    const bar = h("div", "tbar");
+    let left;
+    if (back === "archives") {
+      left = h("a", "tb-back", "‹");
+      left.href = LINKS.archives; if (/claude/.test(location.hostname)) { left.target = "_blank"; left.rel = "noopener"; }
+      left.setAttribute("aria-label", "Back to archives");
+    } else if (back === "close") {
+      left = h("button", "tb-back close", "✕");
+      left.type = "button"; left.setAttribute("aria-label", "Close");
+      left.addEventListener("click", () => onClose?.());
+    } else left = h("span");
+    const mid = h("div", "tb-title", title);
+    let right = h("span");
+    if (suggest) {
+      right = h("button", "tb-suggest", "➤\uFE0E"); // text style, never the emoji
+      right.type = "button"; right.setAttribute("aria-label", "Suggest a song");
+      right.addEventListener("click", () => sheet.open({ ticked: [archive] }));
+    }
+    bar.append(left, mid, right);
+    parent.appendChild(bar);
+    if (sub) parent.appendChild(h("div", "tsub", sub)); // tier 2: the view
+    return bar;
+  }
+
+  // Suggest a song: paste a Spotify link, tick archives, send.
+  const sheet = (() => {
+    const root = h("div", "sg"); root.setAttribute("role", "dialog"); root.setAttribute("aria-label", "Suggest a song");
+    const head = h("div", "sg-head");
+    const body = h("div", "sg-body");
+    const foot = h("div", "sg-foot");
+    root.append(head, body, foot);
+    let onClose = null;
+    titleBar(head, { title: "Suggest a song", back: "close", suggest: false, onClose: () => close() });
+
+    const field = h("div", "sg-field");
+    const input = h("input"); input.id = "sg-link"; input.type = "url"; input.inputMode = "url";
+    input.placeholder = "Paste a Spotify song link"; input.setAttribute("aria-label", "Spotify song link"); input.autocomplete = "off";
+    const paste = h("button", "sg-paste", "Paste"); paste.type = "button";
+    field.append(input, paste);
+    const hint = h("div", "sg-hint", "Paste a song link from Spotify.");
+    const song = h("div", "sg-song"); song.hidden = true;
+    song.innerHTML = `<div class="fx"></div><div class="sg-cover"></div><div class="t1"></div><div class="t2"></div>`;
+    const label = h("div", "sg-label", "Send to");
+    body.append(field, hint, song, label);
+    const rows = ARCHIVES.map((a, i) => {
+      const r = h("button", "sg-row"); r.type = "button"; r.setAttribute("aria-pressed", "false");
+      const txt = h("span", "txt"); txt.append(h("b", "", a.name || a.friend), h("small", "", a.name ? `with ${a.friend}` : "Unnamed archive"));
+      const tick = h("span", "sg-tick", "✓");
+      r.append(h("span", "sg-rcover"), txt, tick);
+      r.addEventListener("click", () => {
+        const on = r.getAttribute("aria-pressed") !== "true";
+        r.setAttribute("aria-pressed", String(on));
+        if (on) pop(tick);
+        update();
+      });
+      body.append(r);
+      return r;
+    });
+    const send = h("button", "sg-send", "Send"); send.type = "button"; send.disabled = true;
+    foot.append(send);
+
+    let track = null;
+    function update() {
+      const v = input.value.trim(), m = v.match(TRACK);
+      const was = track;
+      track = m ? SONGS[[...m[1]].reduce((n, c) => n + c.charCodeAt(0), 0) % SONGS.length] : null;
+      field.classList.toggle("bad", !!v && !m);
+      hint.textContent = !v ? "Paste a song link from Spotify." : !m ? "That isn't a Spotify song link." : `${track[0]} by ${track[1]}`;
+      song.hidden = !track;
+      if (track) {
+        song.querySelector(".t1").textContent = track[0];
+        song.querySelector(".t2").textContent = track[1];
+        if (!was) pop(song);
+      }
+      const friends = [...new Set(rows.filter((r) => r.getAttribute("aria-pressed") === "true").map((r) => ARCHIVES[rows.indexOf(r)].friend))];
+      send.textContent = friends.length ? `Send to ${names(friends)}` : "Send";
+      send.disabled = !track || !friends.length;
+    }
+    input.addEventListener("input", update);
+    paste.addEventListener("click", async () => {
+      try { input.value = await navigator.clipboard.readText(); update(); }
+      catch { input.focus(); hint.textContent = "Press and hold in the field to paste."; }
+    });
+    send.addEventListener("click", () => {
+      if (send.disabled) return;
+      const friends = send.textContent.replace(/^Send to /, "");
+      const t = track;
+      close();
+      setTimeout(() => status(`Sent to ${friends}: ${t[0]}`), calm() ? 0 : 300);
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && root.classList.contains("open")) close(); });
+
+    // Paint the song pill's yellow left-side fade (eased, as the stack pills).
+    const EASE = [[0, 1], [0.19, 0.738], [0.34, 0.541], [0.47, 0.382], [0.565, 0.278], [0.65, 0.194], [0.73, 0.126], [0.802, 0.075], [0.861, 0.042], [0.91, 0.021], [0.952, 0.008], [0.982, 0.002], [1, 0]];
+    const mix = (c, o) => `color-mix(in srgb, ${c} ${(o * 100).toFixed(1)}%, transparent)`;
+    // Left side: solid for the outer 33 pt, easing to clear by 110 pt (components.md, side fade).
+    song.querySelector(".fx").style.background = `linear-gradient(to right, var(--c12) 0px, ${EASE.map(([p, o]) => `${mix("var(--c12)", o)} ${(33 + p * 77).toFixed(1)}px`).join(", ")}, ${mix("var(--c12)", 0)} 100%)`;
+
+    document.body.appendChild(root);
+    function open({ ticked = [], closeTo } = {}) {
+      onClose = closeTo || null;
+      input.value = "";
+      rows.forEach((r, i) => r.setAttribute("aria-pressed", String(ticked.includes(i))));
+      update();
+      root.classList.add("open");
+      setTimeout(() => input.focus({ preventScroll: true }), calm() ? 0 : 420);
+    }
+    function close() {
+      root.classList.remove("open");
+      onClose?.();
+    }
+    return { open, close };
+  })();
+
+  return { titleBar, suggest: sheet, status, ARCHIVES };
+})();
+</script>
+<script>
+(() => {
+  // Theme overrides from the URL: ?c1=%23000000 …
+  try {
+    const params = new URLSearchParams(location.search);
+    for (let i = 1; i <= 14; i++) {
+      const v = params.get(`c${i}`);
+      if (v && /^#?[0-9a-f]{3,8}$/i.test(v)) document.documentElement.style.setProperty(`--c${i}`, v.startsWith("#") ? v : `#${v}`);
+    }
+  } catch {}
+
+  // Newest activity first; same archives as PB.ARCHIVES. waiting = songs waiting for you; setlist = songs in it.
+  const ARCHIVES = [
+    { name: "Late night drives", friend: "Maya", waiting: 3, setlist: 14 },
+    { name: "Kitchen disco", friend: "Theo", waiting: 0, setlist: 9 },
+    { name: "", friend: "Priya", waiting: 1, setlist: 4 },
+    { name: "Road trip 2027", friend: "Maya", waiting: 0, setlist: 0 },
+    { name: "Gym, but make it sad", friend: "Jonah", waiting: 12, setlist: 31 },
+    { name: "Old flatmates", friend: "Kit", waiting: 0, setlist: 22 },
+    { name: "Sunday papers", friend: "Ines", waiting: 2, setlist: 6 },
+  ];
+  const local = !/claude/.test(location.hostname);
+  const LINKS = {
+    soundcheck: local ? "../soundcheck/demo.html" : "https://claude.ai/artifact/NdWNLdk8KJBRoqZ2Vyjadh",
+    setlist: local ? "../setlist/demo.html" : "https://claude.ai/artifact/27C2dTSM175inoW6K3Y6wc",
+  };
+  const PLAY = '<svg width="24" height="26" viewBox="0 0 24 26" aria-hidden="true"><path d="M3 2v22L22 13z" fill="currentColor"/></svg>';
+
+  const list = document.getElementById("list");
+
+  // Eased fade curve shared with the other demos (no visible edge where it starts).
+  const EASE = [[0, 1], [0.19, 0.738], [0.34, 0.541], [0.47, 0.382], [0.565, 0.278], [0.65, 0.194], [0.73, 0.126], [0.802, 0.075], [0.861, 0.042], [0.91, 0.021], [0.952, 0.008], [0.982, 0.002], [1, 0]];
+  const mix = (color, o) => `color-mix(in srgb, ${color} ${(o * 100).toFixed(1)}%, transparent)`;
+  const eased = (dir, color, start, solid, unit) => {
+    const stops = EASE.slice().reverse().map(([p, o]) => `${mix(color, o)} ${(solid - p * (solid - start)).toFixed(2)}${unit}`);
+    return `linear-gradient(${dir}, ${mix(color, 0)} 0${unit}, ${stops.join(", ")}, ${color} 100%)`;
+  };
+  const SIDE = eased("to right", "var(--c14)", 0, 70, "%");
+  function paintEdges() {
+    const top = document.getElementById("edge-top"), bottom = document.getElementById("edge-bottom");
+    top.style.background = eased("to top", "var(--c9)", 0, 64 / top.offsetHeight * 100, "%");
+    bottom.style.background = eased("to bottom", "var(--c9)", 0, 64 / bottom.offsetHeight * 100, "%");
+  }
+
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const replay = (n, cls) => { n.classList.remove(cls); void n.offsetWidth; n.classList.add(cls); };
+  const link = (cls, href) => { const a = el("a", cls); a.href = href; if (/claude/.test(location.hostname)) { a.target = "_blank"; a.rel = "noopener"; } return a; };
+
+  function render(a) {
+    const pill = el("section", "pill");
+    a.side = el("div", "side");
+    a.side.style.background = SIDE;
+    pill.append(a.side, el("div", "name", a.name || a.friend), el("div", "friend", `with ${a.friend}`));
+    const row = el("div", "row");
+    a.review = link("review", LINKS.soundcheck);
+    a.play = link("play", LINKS.setlist);
+    a.play.innerHTML = PLAY;
+    row.append(a.review, a.play);
+    pill.append(row);
+    setCount(a, a.waiting, true);
+    setSetlist(a, a.setlist);
+    return pill;
+  }
+
+  // [n] only shows while songs are waiting; its space stays so ▶ never shifts.
+  function setCount(a, n, instant) {
+    const was = a.shown || 0;
+    a.waiting = n;
+    a.shown = n;
+    const b = a.review;
+    if (n > 0) { b.textContent = String(n); b.setAttribute("aria-label", `${n} to review with ${a.friend}`); }
+    b.setAttribute("aria-hidden", n > 0 ? "false" : "true");
+    b.tabIndex = n > 0 ? 0 : -1;
+    if (instant) { b.classList.toggle("gone", n === 0); return; }
+    if (n === 0) { b.classList.add("gone"); return; }
+    if (was === 0) {
+      b.classList.add("grow");
+      b.classList.remove("gone");
+      setTimeout(() => { b.classList.remove("grow"); replay(b, "pop"); }, 200);
+    } else if (n !== was) replay(b, "pop");
+  }
+
+  function setSetlist(a, n) {
+    a.setlist = n;
+    a.play.setAttribute("aria-label", n ? `Play the setlist with ${a.friend}, ${n} songs` : `Setlist with ${a.friend} is empty`);
+    a.play.setAttribute("aria-disabled", n ? "false" : "true");
+    a.play.tabIndex = n ? 0 : -1;
+  }
+  // Each fade's width is its setlist against the biggest one, so every fade moves when the biggest changes.
+  function fades() {
+    const most = Math.max(1, ...ARCHIVES.map((a) => a.setlist));
+    for (const a of ARCHIVES) a.side.style.setProperty("--f", (a.setlist / most).toFixed(4));
+  }
+
+  PB.titleBar(document.body, { title: "Archives", back: "none", archive: -1 });
+  for (const a of ARCHIVES) list.append(render(a));
+  fades();
+  addEventListener("resize", paintEdges);
+  paintEdges();
+
+  // While you watch: Theo shares a song (its [n] grows in), then a song lands in Kitchen disco's setlist.
+  setTimeout(() => setCount(ARCHIVES[1], 1), 4000);
+  setTimeout(() => { setSetlist(ARCHIVES[1], ARCHIVES[1].setlist + 6); fades(); }, 7000);
+})();
+</script>
+</body>
+</html>
